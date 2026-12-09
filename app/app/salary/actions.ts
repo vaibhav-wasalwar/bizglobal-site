@@ -1,0 +1,50 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { requireSql } from "@/lib/db";
+import { requireBusiness, todayIST } from "@/lib/biz";
+import { payroll } from "@/lib/payroll";
+import type { ActionState } from "../actions";
+
+const okMonth = (m: string) => /^\d{4}-\d{2}$/.test(m);
+const num = (f: FormData, k: string) => Math.max(0, Math.round(Number(f.get(k)) || 0));
+
+export async function addAdvance(_: ActionState, f: FormData): Promise<ActionState> {
+  const { biz } = await requireBusiness();
+  const month = String(f.get("month"));
+  const amount = num(f, "amount");
+  if (!okMonth(month) || !amount) return { error: "Pick a staff member and enter an amount." };
+  const r = await requireSql()`INSERT INTO salary_advances (business_id, staff_id, month, amount, note)
+    SELECT ${biz.id}, id, ${month}, ${amount}, ${String(f.get("note") || "").slice(0, 200)} FROM staff WHERE id = ${Number(f.get("staff_id"))} AND business_id = ${biz.id} RETURNING id`;
+  if (!r.length) return { error: "Pick a staff member." };
+  revalidatePath("/app", "layout");
+  return { ok: true, message: `Advance of ₹${amount} recorded.` };
+}
+
+export async function deleteAdvance(f: FormData) {
+  const { biz } = await requireBusiness();
+  await requireSql()`DELETE FROM salary_advances WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  revalidatePath("/app", "layout");
+}
+
+export async function paySalary(f: FormData) {
+  const { biz } = await requireBusiness();
+  const month = String(f.get("month"));
+  if (!okMonth(month)) return;
+  const staffId = Number(f.get("staff_id"));
+  const row = (await payroll(biz.id, month)).rows.find((r) => r.id === staffId);
+  if (!row) return;
+  const bonus = num(f, "bonus"), deductions = num(f, "deductions");
+  const mode = ["cash", "upi", "bank", "card"].includes(String(f.get("mode"))) ? String(f.get("mode")) : "cash";
+  const amount = Math.max(0, row.earned + bonus - deductions - row.advance);
+  await requireSql()`INSERT INTO salary_payments (business_id, staff_id, month, gross, bonus, deductions, advances, amount, mode, paid_on)
+    VALUES (${biz.id}, ${staffId}, ${month}, ${row.earned}, ${bonus}, ${deductions}, ${row.advance}, ${amount}, ${mode}, ${todayIST()}::date)
+    ON CONFLICT (staff_id, month) DO UPDATE SET gross = excluded.gross, bonus = excluded.bonus, deductions = excluded.deductions,
+      advances = excluded.advances, amount = excluded.amount, mode = excluded.mode, paid_on = excluded.paid_on`;
+  revalidatePath("/app", "layout");
+}
+
+export async function undoPay(f: FormData) {
+  const { biz } = await requireBusiness();
+  await requireSql()`DELETE FROM salary_payments WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  revalidatePath("/app", "layout");
+}

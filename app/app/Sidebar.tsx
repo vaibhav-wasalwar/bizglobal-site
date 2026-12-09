@@ -1,0 +1,39 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { NAV } from "./nav";
+import { brand } from "@/lib/content";
+
+export default function Shell({ bizName, newOrders = 0, children }: { bizName: string; newOrders?: number; children: React.ReactNode }) {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`app-shell${open ? " open" : ""}`}>
+      <aside className="app-side">
+        <Link href="/app" className="brand" onClick={() => setOpen(false)}>
+          <span className="logo-mark">{brand.name.charAt(0)}</span>
+          <span><b>{brand.name}</b><small>{bizName}</small></span>
+        </Link>
+        {NAV.map((g) => (
+          <div key={g.title}>
+            <h6>{g.title}</h6>
+            {g.items.map((i) => (
+              <Link key={i.href} href={i.href} onClick={() => setOpen(false)}
+                className={(i.href === "/app" ? path === "/app" : path?.startsWith(i.href)) ? "on" : ""}>
+                <span className="i">{i.icon}</span>{i.label}{i.soon && <span className="soon">SOON</span>}{i.href === "/app/orders" && newOrders > 0 && <span className="nbadge">{newOrders}</span>}
+              </Link>
+            ))}
+          </div>
+        ))}
+        <form action="/api/auth/logout" method="post" style={{ marginTop: 18 }}>
+          <button className="app-btn sm" style={{ width: "100%", justifyContent: "center" }}>Log out</button>
+        </form>
+      </aside>
+      <main className="app-main">
+        <button className="app-btn sm app-menu" onClick={() => setOpen(!open)}>{open ? "Close menu" : "☰ Menu"}</button>
+        {children}
+      </main>
+    </div>
+  );
+}

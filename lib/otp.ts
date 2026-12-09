@@ -1,0 +1,37 @@
+import { requireSql } from "./db";
+import { randomDigits, sha256 } from "./password";
+
+const TTL_MIN = 10;
+const MAX_ATTEMPTS = 5;
+const RESEND_SECONDS = 30;
+const MAX_PER_HOUR = 6;
+
+export async function createOtp(phone: string, kind: string): Promise<{ code?: string; error?: string }> {
+  const sql = requireSql();
+  const [recent] = await sql`
+    SELECT count(*)::int AS n,
+           coalesce(extract(epoch FROM now() - max(created_at)), 99999)::int AS since
+    FROM otp_codes WHERE phone = ${phone} AND kind = ${kind} AND created_at > now() - interval '1 hour'`;
+  if (recent.n >= MAX_PER_HOUR) return { error: "Too many codes requested. Please try again in an hour." };
+  if (recent.since < RESEND_SECONDS) return { error: `Please wait ${RESEND_SECONDS - recent.since}s before asking for a new code.` };
+  const code = randomDigits(6);
+  await sql`INSERT INTO otp_codes (phone, kind, code_hash, expires_at)
+            VALUES (${phone}, ${kind}, ${sha256(`${phone}:${code}`)}, now() + make_interval(mins => ${TTL_MIN}))`;
+  return { code };
+}
+
+export async function checkOtp(phone: string, kind: string, code: string): Promise<{ ok: boolean; error?: string }> {
+  const sql = requireSql();
+  const [row] = await sql`
+    SELECT id, code_hash, attempts FROM otp_codes
+    WHERE phone = ${phone} AND kind = ${kind} AND consumed_at IS NULL AND expires_at > now()
+    ORDER BY created_at DESC LIMIT 1`;
+  if (!row) return { ok: false, error: "This code has expired. Please ask for a new one." };
+  if (row.attempts >= MAX_ATTEMPTS) return { ok: false, error: "Too many wrong tries. Please ask for a new code." };
+  if (row.code_hash !== sha256(`${phone}:${String(code).trim()}`)) {
+    await sql`UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ${row.id}`;
+    return { ok: false, error: "That code is not right. Please check and try again." };
+  }
+  await sql`UPDATE otp_codes SET consumed_at = now() WHERE id = ${row.id}`;
+  return { ok: true };
+}
