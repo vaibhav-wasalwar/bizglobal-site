@@ -54,3 +54,13 @@ export async function deleteContent(f: FormData) {
   await requireSql()`DELETE FROM seo_content WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
   revalidatePath("/app", "layout");
 }
+
+/** Puts a written description straight into the business profile (shown on BizGlobal and ready to copy to Google). */
+export async function applyDescription(f: FormData) {
+  const { me, biz } = await requireBusiness();
+  if (me.role !== "owner") redirect("/app/seo");
+  const body = str(f, "body", 750);
+  if (body) await requireSql()`UPDATE businesses SET description = ${body} WHERE id = ${biz.id}`;
+  revalidatePath("/app", "layout");
+  redirect("/app/seo");
+}

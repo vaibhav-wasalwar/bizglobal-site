@@ -3,9 +3,11 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { autoMessage } from "@/lib/wa-auto";
 import { requireSql } from "@/lib/db";
-import { requireBusiness, todayIST } from "@/lib/biz";
-import { couponDiscount, type CouponRow } from "@/lib/pos";
+import { requireBusiness } from "@/lib/biz";
+import { applyLoyalty, checkCoupon, FOR_WHOM, program, progressLine, THEMES } from "@/lib/loyalty";
+import { redirect } from "next/navigation";
 import { normalizePhone } from "@/lib/users";
+import { googleReviewUrl } from "@/lib/review-link";
 
 export type ActionState = { ok?: boolean; message?: string; error?: string };
 
@@ -21,7 +23,7 @@ async function wrap(fn: () => Promise<ActionState>): Promise<ActionState> {
   }
 }
 
-/** Log a visit: creates/updates the customer, adds stamps, optionally redeems a reward or applies a coupon. */
+/** Log a visit: creates/updates the customer, applies a coupon and loyalty (stamps or points). */
 export async function logVisit(_: ActionState, f: FormData): Promise<ActionState> {
   return wrap(async () => {
     const { me, biz } = await requireBusiness();
@@ -30,45 +32,43 @@ export async function logVisit(_: ActionState, f: FormData): Promise<ActionState
     if (!phone) return { error: "Please enter the customer's mobile number." };
     const name = str(f, "name", 120);
     const amount = int(f, "amount");
-    const stampsAdded = biz.stamps_needed > 0 ? Math.min(int(f, "stamps") || 1, 10) : 0;
-    const redeem = f.get("redeem") === "on";
     const code = str(f, "coupon", 40).toUpperCase();
+    const p = program(biz);
 
-    const [cust] = await sql`
-      INSERT INTO customers (business_id, phone, name) VALUES (${biz.id}, ${phone}, ${name})
-      ON CONFLICT (business_id, phone) DO UPDATE SET name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE customers.name END
-      RETURNING id, name, stamps`;
-
+    const [cur] = await sql`SELECT stamps, points FROM customers WHERE business_id = ${biz.id} AND phone = ${phone}`;
     let discount = 0;
-    let redeemed = false;
     const notes: string[] = [];
-    if (redeem) {
-      if (biz.stamps_needed <= 0) return { error: "Set up your loyalty card first." };
-      if (cust.stamps < biz.stamps_needed) return { error: `This customer has ${cust.stamps} of ${biz.stamps_needed} stamps, so the reward isn't ready yet.` };
-      redeemed = true;
-      discount += biz.reward_value;
-      notes.push(`Reward redeemed: ${biz.reward_text || "loyalty reward"}`);
-    }
     if (code) {
-      const [c] = (await sql`SELECT * FROM coupons WHERE business_id = ${biz.id} AND code = ${code}`) as CouponRow[];
-      const r = couponDiscount(c, amount, todayIST());
+      const r = await checkCoupon(biz.id, code, amount, phone);
       if (r.error) return { error: r.error };
       discount += Math.round(r.off!);
-      await sql`UPDATE coupons SET uses = uses + 1 WHERE id = ${c.id}`;
       notes.push(`Coupon ${code} applied`);
     }
+    const l = applyLoyalty(p, cur ? { stamps: Number(cur.stamps), points: Number(cur.points) } : undefined, {
+      gross: amount, otherDiscount: discount, redeemReward: f.get("redeem") === "on", redeemPoints: int(f, "redeem_points"), stamps: int(f, "stamps") || 1,
+    });
+    if (l.error) return { error: l.error };
+    discount += Math.round(l.discount);
+    notes.push(...l.notes);
 
-    const newStamps = cust.stamps + stampsAdded - (redeemed ? biz.stamps_needed : 0);
-    await sql`UPDATE customers SET stamps = ${newStamps}, rewards = rewards + ${redeemed ? 1 : 0} WHERE id = ${cust.id}`;
-    await sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, created_by)
-              VALUES (${biz.id}, ${cust.id}, ${amount}, ${stampsAdded}, ${redeemed}, ${discount}, ${code || null}, ${me.id})`;
+    const [cust] = await sql`
+      INSERT INTO customers (business_id, phone, name, stamps, points, rewards)
+      VALUES (${biz.id}, ${phone}, ${name}, ${l.stampsEarned}, ${l.pointsEarned}, 0)
+      ON CONFLICT (business_id, phone) DO UPDATE SET
+        name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE customers.name END,
+        stamps = greatest(customers.stamps + ${l.stampsEarned} - ${l.redeemed ? p.needed : 0}, 0),
+        points = greatest(customers.points + ${l.pointsEarned} - ${l.pointsRedeemed}, 0),
+        rewards = customers.rewards + ${l.redeemed ? 1 : 0}
+      RETURNING id, name, stamps, points`;
+    if (code) await sql`UPDATE coupons SET uses = uses + 1 WHERE business_id = ${biz.id} AND code = ${code}`;
+    await sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, points_earned, points_redeemed, created_by)
+              VALUES (${biz.id}, ${cust.id}, ${amount}, ${l.stampsEarned}, ${l.redeemed}, ${discount}, ${code || null}, ${l.pointsEarned}, ${l.pointsRedeemed}, ${me.id})`;
     after(() => autoMessage(biz.id, Number(cust.id), "thanks"));
     revalidatePath("/app", "layout");
     const who = cust.name || name || `+${phone}`;
-    const stampMsg = biz.stamps_needed > 0
-      ? newStamps >= biz.stamps_needed ? ` ${who} now has ${newStamps} stamps — reward ready next visit!` : ` ${who} has ${newStamps} of ${biz.stamps_needed} stamps.`
-      : "";
-    return { ok: true, message: `Visit logged.${discount ? ` Discount ₹${discount}.` : ""}${stampMsg}${notes.length ? " " + notes.join(". ") + "." : ""}` };
+    const line = progressLine(p, who, { stamps: Number(cust.stamps), points: Number(cust.points) });
+    const earned = l.pointsEarned ? ` +${l.pointsEarned} points.` : "";
+    return { ok: true, message: `Visit logged.${discount ? ` Discount ₹${discount}.` : ""}${earned} ${line}${notes.length ? " " + notes.join(". ") + "." : ""}`.replace(/\s+/g, " ").trim() };
   });
 }
 
@@ -88,34 +88,77 @@ export async function addCustomer(_: ActionState, f: FormData): Promise<ActionSt
 
 export async function saveLoyalty(_: ActionState, f: FormData): Promise<ActionState> {
   return wrap(async () => {
-    const { biz } = await requireBusiness();
-    const needed = int(f, "stamps_needed");
-    if (needed < 2 || needed > 30) return { error: "Stamps needed should be between 2 and 30." };
+    const { me, biz } = await requireBusiness();
+    if (me.role !== "owner") return { error: "Only the owner can change the loyalty card." };
+    const mode = str(f, "mode") === "points" ? "points" : "stamps";
+    const needed = Math.min(Math.max(int(f, "stamps_needed") || 6, 2), 20);
     const text = str(f, "reward_text", 120);
-    if (!text) return { error: "Describe the reward, for example \"Free coffee\"." };
+    if (mode === "stamps" && !text) return { error: "Describe the reward, for example \"Free coffee\"." };
+    const per100 = Number(f.get("points_per_100"));
+    const value = Number(f.get("point_value"));
+    if (mode === "points" && (!(per100 > 0) || per100 > 100)) return { error: "Points per ₹100 should be between 0.1 and 100." };
+    if (mode === "points" && (!(value > 0) || value > 100)) return { error: "The value of 1 point should be more than ₹0." };
+    const theme = (THEMES as readonly string[]).includes(str(f, "theme")) ? str(f, "theme") : "amber";
     const sql = requireSql();
-    await sql`UPDATE businesses SET stamps_needed = ${needed}, reward_text = ${text}, reward_value = ${int(f, "reward_value")} WHERE id = ${biz.id}`;
+    await sql`UPDATE businesses SET loyalty_active = ${f.get("active") === "on"}, loyalty_mode = ${mode}, stamps_needed = ${needed},
+              stamp_min_bill = ${int(f, "min_bill")}, reward_text = ${text}, reward_value = ${int(f, "reward_value")},
+              points_per_100 = ${per100 > 0 ? Math.round(per100 * 100) / 100 : 5}, point_value = ${value > 0 ? Math.round(value * 100) / 100 : 1},
+              card_theme = ${theme} WHERE id = ${biz.id}`;
     revalidatePath("/app", "layout");
-    return { ok: true, message: "Loyalty card saved." };
+    return { ok: true, message: f.get("active") === "on" ? "Loyalty card saved and switched on." : "Saved. The card is switched off until you tick \"Loyalty card is on\"." };
   });
 }
 
-export async function createCoupon(_: ActionState, f: FormData): Promise<ActionState> {
+/** Adds or removes stamps/points by hand (corrections, goodwill), never below 0. */
+export async function adjustLoyalty(_: ActionState, f: FormData): Promise<ActionState> {
+  return wrap(async () => {
+    const { me, biz } = await requireBusiness();
+    const delta = Math.trunc(Number(f.get("delta")));
+    if (!delta || Math.abs(delta) > 100000) return { error: "Enter a number like 2 or -2." };
+    const p = program(biz);
+    const sql = requireSql();
+    const pts = p.mode === "points" ? delta : 0;
+    const st = p.mode === "points" ? 0 : delta;
+    const [c] = await sql`UPDATE customers SET stamps = greatest(stamps + ${st}, 0), points = greatest(points + ${pts}, 0)
+                          WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id} RETURNING id, name, phone, stamps, points`;
+    if (!c) return { error: "Customer not found." };
+    await sql`INSERT INTO loyalty_adjustments (business_id, customer_id, stamps, points, note, created_by)
+              VALUES (${biz.id}, ${c.id}, ${st}, ${pts}, ${str(f, "note", 160)}, ${me.id})`;
+    revalidatePath("/app", "layout");
+    return { ok: true, message: `Done. ${progressLine({ ...p, on: true }, String(c.name || "+" + c.phone), { stamps: Number(c.stamps), points: Number(c.points) })}` };
+  });
+}
+
+export async function saveCoupon(_: ActionState, f: FormData): Promise<ActionState> {
   return wrap(async () => {
     const { biz } = await requireBusiness();
-    const code = str(f, "code", 30).toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (code.length < 3) return { error: "Coupon code needs at least 3 letters or numbers." };
+    const id = Number(f.get("id")) || 0;
+    const code = str(f, "code", 30).toUpperCase().replace(/\s+/g, "");
+    if (!/^[A-Z0-9_-]{3,20}$/.test(code)) return { error: "Code should be 3 to 20 letters or numbers (- and _ are fine), like DIWALI20." };
     const kind = str(f, "kind") === "percent" ? "percent" : "flat";
     const value = int(f, "value");
-    if (!value || (kind === "percent" && value > 100)) return { error: "Enter a valid discount." };
+    if (!value) return { error: "Enter the discount value." };
+    if (kind === "percent" && value > 100) return { error: "A percent discount can't be more than 100." };
+    const forWhom = Object.keys(FOR_WHOM).includes(str(f, "for_whom")) ? str(f, "for_whom") : "everyone";
+    const exp = /^\d{4}-\d{2}-\d{2}$/.test(str(f, "expires_on")) ? str(f, "expires_on") : null;
     const sql = requireSql();
-    const [row] = await sql`INSERT INTO coupons (business_id, code, description, kind, value, expires_on, min_bill, max_discount, max_uses)
-                            VALUES (${biz.id}, ${code}, ${str(f, "description", 160)}, ${kind}, ${value}, ${str(f, "expires_on", 10) || null},
-                                    ${int(f, "min_bill")}, ${kind === "percent" ? int(f, "max_discount") : 0}, ${int(f, "max_uses")})
-                            ON CONFLICT (business_id, code) DO NOTHING RETURNING id`;
-    if (!row) return { error: `You already have a coupon called ${code}.` };
+    const vals = { desc: str(f, "description", 160), max: kind === "percent" ? int(f, "max_discount") : 0 };
+    try {
+      const rows = id
+        ? await sql`UPDATE coupons SET code = ${code}, description = ${vals.desc}, kind = ${kind}, value = ${value}, expires_on = ${exp},
+                    min_bill = ${int(f, "min_bill")}, max_discount = ${vals.max}, max_uses = ${int(f, "max_uses")}, active = ${f.get("active") === "on"},
+                    for_whom = ${forWhom}, once_per_customer = ${f.get("once_per_customer") === "on"}, show_in_app = ${f.get("show_in_app") === "on"}
+                    WHERE id = ${id} AND business_id = ${biz.id} RETURNING id`
+        : await sql`INSERT INTO coupons (business_id, code, description, kind, value, expires_on, min_bill, max_discount, max_uses, active, for_whom, once_per_customer, show_in_app)
+                    VALUES (${biz.id}, ${code}, ${vals.desc}, ${kind}, ${value}, ${exp}, ${int(f, "min_bill")}, ${vals.max}, ${int(f, "max_uses")},
+                            ${f.get("active") === "on"}, ${forWhom}, ${f.get("once_per_customer") === "on"}, ${f.get("show_in_app") === "on"}) RETURNING id`;
+      if (!rows.length) return { error: "Coupon not found." };
+    } catch (e) {
+      if (/duplicate key/i.test((e as Error).message)) return { error: `You already have a coupon with the code ${code}.` };
+      throw e;
+    }
     revalidatePath("/app", "layout");
-    return { ok: true, message: `Coupon ${code} created.` };
+    redirect("/app/offers");
   });
 }
 
@@ -124,6 +167,31 @@ export async function toggleCoupon(f: FormData) {
   const sql = requireSql();
   await sql`UPDATE coupons SET active = NOT active WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
   revalidatePath("/app", "layout");
+}
+
+export async function deleteCoupon(f: FormData) {
+  const { biz } = await requireBusiness();
+  const sql = requireSql();
+  const id = Number(f.get("id"));
+  await sql`UPDATE businesses SET birthday_coupon_id = CASE WHEN birthday_coupon_id = ${id} THEN NULL ELSE birthday_coupon_id END,
+            winback_coupon_id = CASE WHEN winback_coupon_id = ${id} THEN NULL ELSE winback_coupon_id END,
+            welcome_coupon_id = CASE WHEN welcome_coupon_id = ${id} THEN NULL ELSE welcome_coupon_id END WHERE id = ${biz.id}`;
+  await sql`DELETE FROM coupons WHERE id = ${id} AND business_id = ${biz.id}`;
+  revalidatePath("/app", "layout");
+  redirect("/app/offers");
+}
+
+/** Which coupon the automatic WhatsApp messages hand out (birthday wish, we miss you, thank you). */
+export async function saveAutoOffers(_: ActionState, f: FormData): Promise<ActionState> {
+  return wrap(async () => {
+    const { biz } = await requireBusiness();
+    const sql = requireSql();
+    const ids = (await sql`SELECT id FROM coupons WHERE business_id = ${biz.id}`).map((r) => Number(r.id));
+    const pick = (k: string) => (ids.includes(Number(f.get(k))) ? Number(f.get(k)) : null);
+    await sql`UPDATE businesses SET birthday_coupon_id = ${pick("birthday")}, winback_coupon_id = ${pick("winback")}, welcome_coupon_id = ${pick("welcome")} WHERE id = ${biz.id}`;
+    revalidatePath("/app", "layout");
+    return { ok: true, message: "Automatic offers saved." };
+  });
 }
 
 export async function resolveFeedback(f: FormData) {
@@ -139,10 +207,13 @@ export async function saveSettings(_: ActionState, f: FormData): Promise<ActionS
     if (me.role !== "owner") return { error: "Only the owner can change business settings." };
     const name = str(f, "name", 160);
     if (!name) return { error: "Business name can't be empty." };
-    const url = str(f, "google_review_url", 500);
-    if (url && !/^https:\/\//.test(url)) return { error: "The Google review link should start with https://" };
+    const url = googleReviewUrl(str(f, "google_review_url", 500));
+    if (url === null) return { error: "Paste the Google review link (starts with https://) or your Google Place ID (starts with ChIJ)." };
+    const waIn = str(f, "review_whatsapp", 30);
+    const wa = waIn ? normalizePhone(waIn) : "";
+    if (waIn && !wa) return { error: "Enter the WhatsApp number with country code, e.g. 91 98765 43210." };
     const sql = requireSql();
-    await sql`UPDATE businesses SET name = ${name}, city = ${str(f, "city", 80)}, google_review_url = ${url},
+    await sql`UPDATE businesses SET name = ${name}, city = ${str(f, "city", 80)}, google_review_url = ${url}, review_whatsapp = ${wa},
               setup_qr_printed = ${f.get("setup_qr_printed") === "on"} WHERE id = ${biz.id}`;
     revalidatePath("/app", "layout");
     return { ok: true, message: "Settings saved." };

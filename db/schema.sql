@@ -117,6 +117,7 @@ ALTER TABLE businesses ADD COLUMN IF NOT EXISTS reward_text text NOT NULL DEFAUL
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS reward_value integer NOT NULL DEFAULT 0;   -- ₹ value of one reward
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS feedback_slug text;
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS setup_qr_printed boolean NOT NULL DEFAULT false;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS review_whatsapp text NOT NULL DEFAULT '';  -- 1-3 star ratings open a WhatsApp chat with this number (digits with country code)
 CREATE UNIQUE INDEX IF NOT EXISTS businesses_feedback_slug_uq ON businesses (feedback_slug) WHERE feedback_slug IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS customers (
@@ -417,3 +418,49 @@ CREATE TABLE IF NOT EXISTS reminders (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS reminders_biz_due_idx ON reminders (business_id, done, due_on);
+
+-- ===== Grow section upgrade (2026-12-09) =====
+-- Offers & coupons: name shown to staff, who can use it, one use per customer, show in customers' app
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS for_whom text NOT NULL DEFAULT 'everyone';   -- everyone / first_visit / birthday / regulars
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS once_per_customer boolean NOT NULL DEFAULT false;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS show_in_app boolean NOT NULL DEFAULT true;
+-- Coupons that automatic WhatsApp messages hand out as {{2}}
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS birthday_coupon_id bigint;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS winback_coupon_id bigint;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS welcome_coupon_id bigint;
+
+-- Loyalty card: stamps or points, on/off, minimum bill, card colour
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS loyalty_active boolean;
+UPDATE businesses SET loyalty_active = (stamps_needed > 0) WHERE loyalty_active IS NULL;
+ALTER TABLE businesses ALTER COLUMN loyalty_active SET DEFAULT false;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS loyalty_mode text NOT NULL DEFAULT 'stamps';   -- stamps / points
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS stamp_min_bill integer NOT NULL DEFAULT 0;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS points_per_100 numeric NOT NULL DEFAULT 5;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS point_value numeric NOT NULL DEFAULT 1;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS card_theme text NOT NULL DEFAULT 'amber';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS points integer NOT NULL DEFAULT 0;
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS points_earned integer NOT NULL DEFAULT 0;
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS points_redeemed integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS loyalty_adjustments (
+  id          bigserial PRIMARY KEY,
+  business_id bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  customer_id bigint NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  stamps      integer NOT NULL DEFAULT 0,
+  points      integer NOT NULL DEFAULT 0,
+  note        text NOT NULL DEFAULT '',
+  created_by  bigint REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Google Business Profile connection (used only when GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are set)
+ALTER TABLE google_settings ADD COLUMN IF NOT EXISTS refresh_token text;
+ALTER TABLE google_settings ADD COLUMN IF NOT EXISTS account_name text NOT NULL DEFAULT '';
+ALTER TABLE google_settings ADD COLUMN IF NOT EXISTS location_name text NOT NULL DEFAULT '';
+ALTER TABLE google_settings ADD COLUMN IF NOT EXISTS location_title text NOT NULL DEFAULT '';
+ALTER TABLE google_settings ADD COLUMN IF NOT EXISTS last_sync timestamptz;
+ALTER TABLE google_settings ADD COLUMN IF NOT EXISTS last_error text NOT NULL DEFAULT '';
+ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS review_id text;
+ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS review_time timestamptz;
+ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS reply_time timestamptz;
+ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS posted boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS google_reviews_rid_idx ON google_reviews (business_id, review_id) WHERE review_id IS NOT NULL;

@@ -13,7 +13,10 @@ export const POST = handler(async (body) => {
     if (p.error) return fail(p.error);
     const { byRate: _ignored, ...totals } = p.totals!;
     void _ignored;
-    return ok({ totals });
+    const l = p.loyalty!;
+    return ok({ totals, loyalty: { on: p.program!.on, mode: p.program!.mode, needed: p.program!.needed, pointValue: p.program!.pointValue,
+      customer: p.customer ? String(p.customer.name || "") : null, balance: p.balance,
+      stampsEarned: l.stampsEarned, pointsEarned: l.pointsEarned, pointsRedeemed: l.pointsRedeemed, redeemed: l.redeemed } });
   }
   const r = await saveBill(ctx.biz, ctx.me.id, body as BillInput);
   if (r.error) return fail(r.error);

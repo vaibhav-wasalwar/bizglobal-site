@@ -1,15 +1,17 @@
 import { after } from "next/server";
 import { requireSql } from "./db";
 import { autoMessage } from "./wa-auto";
-import { calc, couponDiscount, MODES, type CouponRow, type Line } from "./pos";
+import { calc, MODES, type CouponRow, type Line } from "./pos";
+import { applyLoyalty, checkCoupon, program, progressLine, type Program } from "./loyalty";
 import { normalizePhone } from "./users";
-import { n, todayIST } from "./biz";
+import { n } from "./biz";
 
-type Biz = { id: number; gst_inclusive: boolean; stamps_needed: number; reward_value: number; reward_text: string };
+
+type Biz = Parameters<typeof program>[0] & { id: number; gst_inclusive: boolean };
 export type BillInput = {
   items?: { id?: number; name?: string; price?: number; qty?: number; gst_rate?: number }[];
   payment_mode?: string; phone?: string; name?: string; table_name?: string;
-  coupon?: string; extra_discount?: number; redeem?: boolean; order_id?: number;
+  coupon?: string; extra_discount?: number; redeem?: boolean; redeem_points?: number; order_id?: number;
 };
 
 /** Resolves cart lines against the menu (GST rate always comes from the menu item). */
@@ -39,7 +41,7 @@ export async function resolveLines(bizId: number, items: BillInput["items"]): Pr
   return { lines };
 }
 
-/** Works out discounts (coupon, reward, extra) without saving anything. */
+/** Works out discounts (coupon, loyalty, extra) without saving anything. */
 export async function priceBill(biz: Biz, body: BillInput) {
   const sql = requireSql();
   const { lines, error } = await resolveLines(biz.id, body.items);
@@ -47,52 +49,57 @@ export async function priceBill(biz: Biz, body: BillInput) {
   const gross = lines.reduce((s, l) => s + l.price * l.qty, 0);
   let discount = Math.max(0, Number(body.extra_discount) || 0);
   const notes: string[] = [];
+  const phone = body.phone ? normalizePhone(String(body.phone).slice(0, 30)) : "";
+  if (body.phone && !phone) return { error: "That mobile number doesn't look right." };
   let coupon: CouponRow | undefined;
   const code = String(body.coupon || "").trim().toUpperCase().slice(0, 40);
   if (code) {
-    [coupon] = (await sql`SELECT * FROM coupons WHERE business_id = ${biz.id} AND code = ${code}`) as CouponRow[];
-    const r = couponDiscount(coupon, gross, todayIST());
+    const r = await checkCoupon(biz.id, code, gross, phone);
     if (r.error) return { error: r.error };
+    coupon = r.coupon;
     discount += r.off!;
     notes.push(`Coupon ${code}`);
   }
-  const phone = body.phone ? normalizePhone(String(body.phone).slice(0, 30)) : "";
-  if (body.phone && !phone) return { error: "That mobile number doesn't look right." };
-  let customer: { id: number; stamps: number; name: string } | undefined;
-  if (phone) [customer] = (await sql`SELECT id, stamps, name FROM customers WHERE business_id = ${biz.id} AND phone = ${phone}`) as typeof customer[];
-  let redeemed = false;
-  if (body.redeem) {
-    if (biz.stamps_needed <= 0) return { error: "Set up your loyalty card first." };
-    if (!customer || customer.stamps < biz.stamps_needed) return { error: "This customer's reward isn't ready yet." };
-    redeemed = true;
-    discount += n(biz.reward_value);
-    notes.push(`Reward: ${biz.reward_text || "loyalty reward"}`);
-  }
+  let customer: { id: number; stamps: number; points: number; name: string } | undefined;
+  if (phone) [customer] = (await sql`SELECT id, stamps, points, name FROM customers WHERE business_id = ${biz.id} AND phone = ${phone}`) as typeof customer[];
+  const p = program(biz);
+  if ((body.redeem || Number(body.redeem_points) > 0) && !phone) return { error: "Add the customer's mobile number to use their loyalty card." };
+  const loyalty = applyLoyalty(p, customer ? { stamps: Number(customer.stamps), points: Number(customer.points) } : undefined,
+    { gross, otherDiscount: discount, redeemReward: !!body.redeem, redeemPoints: Number(body.redeem_points) || 0 });
+  if (loyalty.error) return { error: loyalty.error };
+  discount += loyalty.discount;
+  notes.push(...loyalty.notes);
   const totals = calc(lines, discount, biz.gst_inclusive);
-  return { lines, totals, coupon, code, phone, customer, redeemed, notes };
+  // Points are earned on what the customer actually pays.
+  if (p.on && p.mode === "points") loyalty.pointsEarned = Math.floor((totals.total / 100) * p.per100);
+  if (!phone) { loyalty.stampsEarned = 0; loyalty.pointsEarned = 0; }
+  const balance = customer ? { stamps: Number(customer.stamps), points: Number(customer.points) } : null;
+  return { lines, totals, coupon, code, phone, customer, loyalty, program: p, balance, notes };
 }
 
 export async function saveBill(biz: Biz, userId: number, body: BillInput) {
   const sql = requireSql();
-  const p = await priceBill(biz, body);
-  if (p.error || !p.lines || !p.totals) return { error: p.error };
-  const { lines, totals, coupon, code, phone, redeemed } = p;
+  const pr = await priceBill(biz, body);
+  if (pr.error || !pr.lines || !pr.totals || !pr.loyalty) return { error: pr.error };
+  const { lines, totals, coupon, code, phone, loyalty: l } = pr;
+  const p = pr.program as Program;
   const mode = (MODES as readonly string[]).includes(String(body.payment_mode)) ? String(body.payment_mode) : "cash";
   const name = String(body.name || "").trim().slice(0, 120);
   const table = String(body.table_name || "").trim().slice(0, 30);
 
   let customerId: number | null = null;
-  let stampsAdded = 0;
   let reward = "";
   if (phone) {
-    const [c] = await sql`INSERT INTO customers (business_id, phone, name) VALUES (${biz.id}, ${phone}, ${name})
-      ON CONFLICT (business_id, phone) DO UPDATE SET name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE customers.name END
-      RETURNING id, stamps, name`;
+    const [c] = await sql`INSERT INTO customers (business_id, phone, name, stamps, points) VALUES (${biz.id}, ${phone}, ${name}, ${l.stampsEarned}, ${l.pointsEarned})
+      ON CONFLICT (business_id, phone) DO UPDATE SET
+        name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE customers.name END,
+        stamps = greatest(customers.stamps + ${l.stampsEarned} - ${l.redeemed ? p.needed : 0}, 0),
+        points = greatest(customers.points + ${l.pointsEarned} - ${l.pointsRedeemed}, 0),
+        rewards = customers.rewards + ${l.redeemed ? 1 : 0}
+      RETURNING id, stamps, points, name`;
     customerId = Number(c.id);
-    stampsAdded = biz.stamps_needed > 0 ? 1 : 0;
-    const newStamps = Number(c.stamps) + stampsAdded - (redeemed ? biz.stamps_needed : 0);
-    await sql`UPDATE customers SET stamps = ${newStamps}, rewards = rewards + ${redeemed ? 1 : 0} WHERE id = ${customerId}`;
-    if (biz.stamps_needed > 0) reward = newStamps >= biz.stamps_needed ? `${c.name || name || "Customer"} has a reward ready next visit` : `${newStamps} of ${biz.stamps_needed} stamps`;
+    reward = progressLine(p, String(c.name || name || "Customer"), { stamps: Number(c.stamps), points: Number(c.points) }).replace(/[.!]$/, "");
+    if (l.pointsEarned) reward = `+${l.pointsEarned} points. ${reward}`;
   }
 
   let bill: Record<string, unknown> | undefined;
@@ -108,10 +115,10 @@ export async function saveBill(biz: Biz, userId: number, body: BillInput) {
   await sql`INSERT INTO bill_items (bill_id, item_id, name, price, qty, gst_rate)
             SELECT ${billId}, x.item_id, x.name, x.price, x.qty, x.gst_rate
             FROM jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) AS x(item_id bigint, name text, price numeric, qty numeric, gst_rate numeric)`;
-  for (const l of lines) if (l.item_id) await sql`UPDATE menu_items SET stock = greatest(stock - ${l.qty}, 0) WHERE id = ${l.item_id} AND stock IS NOT NULL`;
+  for (const ln of lines) if (ln.item_id) await sql`UPDATE menu_items SET stock = greatest(stock - ${ln.qty}, 0) WHERE id = ${ln.item_id} AND stock IS NOT NULL`;
   if (coupon) await sql`UPDATE coupons SET uses = uses + 1 WHERE id = ${coupon.id}`;
-  if (customerId) await sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, created_by, bill_id)
-      VALUES (${biz.id}, ${customerId}, ${Math.round(totals.total)}, ${stampsAdded}, ${redeemed}, ${Math.round(totals.discount)}, ${code || null}, ${userId}, ${billId})`;
+  if (customerId) await sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, points_earned, points_redeemed, created_by, bill_id)
+      VALUES (${biz.id}, ${customerId}, ${Math.round(totals.total)}, ${l.stampsEarned}, ${l.redeemed}, ${Math.round(totals.discount)}, ${code || null}, ${l.pointsEarned}, ${l.pointsRedeemed}, ${userId}, ${billId})`;
   if (customerId) { const cid = customerId; after(() => autoMessage(biz.id, cid, "thanks")); }
   if (body.order_id) await sql`UPDATE orders SET status = 'billed', bill_id = ${billId} WHERE id = ${Number(body.order_id)} AND business_id = ${biz.id}`;
   return { id: billId, bill_no: Number(bill!.bill_no), totals: { subtotal: totals.subtotal, discount: totals.discount, taxable: totals.taxable, gst: totals.gst, total: totals.total }, reward };
@@ -121,8 +128,9 @@ export async function cancelBill(biz: Biz, billId: number) {
   const sql = requireSql();
   const [b] = await sql`UPDATE bills SET status = 'cancelled' WHERE id = ${billId} AND business_id = ${biz.id} AND status = 'paid' RETURNING id, coupon_code`;
   if (!b) return { error: "That bill is already cancelled." };
-  const [v] = await sql`DELETE FROM visits WHERE bill_id = ${billId} RETURNING customer_id, stamps_added, reward_redeemed`;
+  const [v] = await sql`DELETE FROM visits WHERE bill_id = ${billId} RETURNING customer_id, stamps_added, reward_redeemed, points_earned, points_redeemed`;
   if (v?.customer_id) await sql`UPDATE customers SET stamps = greatest(stamps - ${v.stamps_added} + ${v.reward_redeemed ? biz.stamps_needed : 0}, 0),
+      points = greatest(points - ${v.points_earned} + ${v.points_redeemed}, 0),
       rewards = greatest(rewards - ${v.reward_redeemed ? 1 : 0}, 0) WHERE id = ${v.customer_id}`;
   if (b.coupon_code) await sql`UPDATE coupons SET uses = greatest(uses - 1, 0) WHERE business_id = ${biz.id} AND code = ${b.coupon_code}`;
   await sql`UPDATE menu_items m SET stock = m.stock + bi.qty FROM bill_items bi WHERE bi.bill_id = ${billId} AND bi.item_id = m.id AND m.stock IS NOT NULL`;

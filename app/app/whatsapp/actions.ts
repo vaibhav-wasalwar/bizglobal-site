@@ -31,6 +31,25 @@ export async function deleteTemplate(f: FormData) {
   revalidatePath("/app", "layout");
 }
 
+const STARTERS = [
+  ["Birthday wish", "birthday_wish", "Hi {{1}}, happy birthday from all of us! 🎂 Enjoy a special treat on your next visit with code {{2}}."],
+  ["We miss you", "we_miss_you", "Hi {{1}}, we haven't seen you in a while and we miss you! Come back this week and use code {{2}} on your visit."],
+  ["Thank you", "thank_you_visit", "Hi {{1}}, thank you for visiting us today! We'd love to see you again soon."],
+  ["Festival offer", "festival_offer", "Hi {{1}}, festive greetings! 🎉 Celebrate with us this week and get {{2}}. See you soon!"],
+  ["Review request", "review_request", "Hi {{1}}, thanks for coming in! If you enjoyed it, a quick Google review would mean a lot to us: {{2}}"],
+];
+
+/** Adds ready-made templates (skips any title the business already has). */
+export async function addStarters() {
+  const { biz } = await requireBusiness();
+  const sql = requireSql();
+  for (const [title, , body] of STARTERS)
+    await sql`INSERT INTO wa_templates (business_id, title, body) SELECT ${biz.id}, ${title}, ${body}
+              WHERE NOT EXISTS (SELECT 1 FROM wa_templates WHERE business_id = ${biz.id} AND title = ${title})`;
+  revalidatePath("/app", "layout");
+  redirect("/app/whatsapp?tab=templates");
+}
+
 export async function draftTemplate(f: FormData) {
   await requireBusiness();
   const goal = str(f, "goal", 200);

@@ -13,3 +13,10 @@ next-env.d.ts
 .vercel
 _incoming/
 *.txz
+
+.upd-review/
+.upd-icons/
+.team-login.txt
+.upd-otp/
+!.env.example
+.vercel-env.txt

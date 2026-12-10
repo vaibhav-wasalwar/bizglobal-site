@@ -31,7 +31,9 @@ export default async function Alerts() {
           OR (to_char(${today}::date, 'MM-DD') > to_char(${today}::date + 6, 'MM-DD')
              AND (to_char(birthday, 'MM-DD') >= to_char(${today}::date, 'MM-DD') OR to_char(birthday, 'MM-DD') <= to_char(${today}::date + 6, 'MM-DD'))))
         ORDER BY is_today DESC, to_char(birthday, 'MM-DD') LIMIT 30`,
-    sql`SELECT name, phone, stamps FROM customers WHERE business_id = ${id} AND stamps >= (SELECT nullif(stamps_needed, 0) FROM businesses WHERE id = ${id}) LIMIT 30`,
+    sql`SELECT c.name, c.phone, c.stamps, (c.stamps >= b.stamps_needed) AS full FROM customers c JOIN businesses b ON b.id = c.business_id
+        WHERE c.business_id = ${id} AND b.loyalty_active AND b.loyalty_mode = 'stamps' AND b.stamps_needed > 0 AND c.stamps >= b.stamps_needed - 1
+        ORDER BY c.stamps DESC LIMIT 30`,
     sql`SELECT c.name, c.phone, max(v.created_at) AS last, count(v.id)::int AS visits FROM customers c JOIN visits v ON v.customer_id = c.id
         WHERE c.business_id = ${id} GROUP BY c.id HAVING count(v.id) >= 2 AND max(v.created_at) < now() - interval '30 days'
         ORDER BY count(v.id) DESC, max(v.created_at) DESC LIMIT 20`,
@@ -70,9 +72,9 @@ export default async function Alerts() {
       action: <Link className="linkbtn" href="/app/offers">Extend or replace</Link>,
     })),
     ...ready.map((c): Alert => ({
-      key: `w${c.phone}`, tag: "Reward ready", tone: "green",
-      title: <>{who(c)} has {String(c.stamps)} stamps</>,
-      action: <a className="linkbtn" href={wa(c.phone, `Hi${c.name ? ` ${c.name}` : ""}, your loyalty card at ${biz.name} is full! Your reward is waiting on your next visit.`)} target="_blank" rel="noopener">Tell them</a>,
+      key: `w${c.phone}`, tag: c.full ? "Reward ready" : "Almost there", tone: "green",
+      title: c.full ? <>{who(c)} has {String(c.stamps)} stamps</> : <>{who(c)} is 1 stamp from a reward</>,
+      action: <a className="linkbtn" href={wa(c.phone, c.full ? `Hi${c.name ? ` ${c.name}` : ""}, your loyalty card at ${biz.name} is full! Your reward is waiting on your next visit.` : `Hi${c.name ? ` ${c.name}` : ""}, you're just 1 stamp away from your ${biz.reward_text || "reward"} at ${biz.name}! See you soon.`)} target="_blank" rel="noopener">Tell them</a>,
     })),
     ...drifting.map((c): Alert => ({
       key: `d${c.phone}`, tag: "Drifting away", tone: "amber",

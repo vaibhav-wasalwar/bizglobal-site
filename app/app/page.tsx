@@ -23,7 +23,7 @@ export default async function Dashboard() {
                  AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = d), 0)::int AS total
         FROM generate_series((now() AT TIME ZONE 'Asia/Kolkata')::date - 13, (now() AT TIME ZONE 'Asia/Kolkata')::date, interval '1 day') d`,
     sql`SELECT id, rating, comment, name FROM feedback WHERE business_id = ${id} AND rating <= 3 AND NOT resolved ORDER BY created_at DESC LIMIT 4`,
-    sql`SELECT name, phone, stamps FROM customers WHERE business_id = ${id} AND stamps >= (SELECT nullif(stamps_needed, 0) FROM businesses WHERE id = ${id}) ORDER BY stamps DESC LIMIT 4`,
+    sql`SELECT name, phone, stamps FROM customers WHERE business_id = ${id} AND stamps >= (SELECT nullif(stamps_needed, 0) FROM businesses WHERE id = ${id} AND loyalty_active AND loyalty_mode = 'stamps') ORDER BY stamps DESC LIMIT 4`,
     sql`SELECT (SELECT count(*) FROM visits WHERE business_id = ${id})::int AS visits,
                (SELECT count(*) FROM coupons WHERE business_id = ${id})::int AS coupons`,
   ]) as Promise<[R[], R[], R[], R[], R[], R[], R[]]>]);
@@ -34,7 +34,7 @@ export default async function Dashboard() {
   const steps = [
     { done: !!biz.google_review_url, label: "Add your Google review link", href: "/app/settings" },
     { done: Number(setup.visits) > 0, label: "Log your first visit", href: "/app/visit" },
-    { done: biz.stamps_needed > 0, label: "Set up your loyalty card", href: "/app/loyalty" },
+    { done: !!biz.loyalty_active, label: "Set up your loyalty card", href: "/app/loyalty" },
     { done: Number(setup.coupons) > 0, label: "Create a coupon", href: "/app/offers" },
     { done: biz.setup_qr_printed, label: "Print your feedback QR code", href: "/app/reviews" },
   ];

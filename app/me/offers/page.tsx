@@ -11,8 +11,15 @@ export default async function Offers() {
   const offers = (await sql`
     SELECT o.id, b.name AS business, o.code, o.description, o.kind, o.value, o.expires_on
     FROM coupons o JOIN businesses b ON b.id = o.business_id
-    WHERE o.active AND (o.expires_on IS NULL OR o.expires_on >= (now() AT TIME ZONE 'Asia/Kolkata')::date)
-      AND o.business_id IN (SELECT business_id FROM customers WHERE phone = ${me.phone})
+    JOIN customers c ON c.business_id = o.business_id AND c.phone = ${me.phone}
+    WHERE o.active AND o.show_in_app AND (o.expires_on IS NULL OR o.expires_on >= (now() AT TIME ZONE 'Asia/Kolkata')::date)
+      AND (o.max_uses = 0 OR o.uses < o.max_uses)
+      AND CASE o.for_whom
+        WHEN 'first_visit' THEN NOT EXISTS (SELECT 1 FROM visits v WHERE v.customer_id = c.id)
+        WHEN 'regulars' THEN (SELECT count(*) FROM visits v WHERE v.customer_id = c.id) >= 5
+        WHEN 'birthday' THEN extract(month FROM c.birthday) = extract(month FROM now() AT TIME ZONE 'Asia/Kolkata')
+        ELSE true END
+      AND NOT (o.once_per_customer AND EXISTS (SELECT 1 FROM visits v WHERE v.customer_id = c.id AND v.coupon_code = o.code))
     ORDER BY o.expires_on NULLS LAST, o.created_at DESC`) as Offer[];
   return (
     <>

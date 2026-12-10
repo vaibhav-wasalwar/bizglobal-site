@@ -14,7 +14,7 @@ export default async function Reviews() {
   const qr = await qrDataUrl(link);
   return (
     <>
-      <div className="app-top"><div><h1>Reviews &amp; feedback</h1><p className="muted" style={{ margin: 0 }}>Happy customers (4–5 stars) are sent to Google. Unhappy ones land here privately first.</p></div></div>
+      <div className="app-top"><div><h1>Reviews &amp; feedback</h1><p className="muted" style={{ margin: 0 }}>4–5 stars go straight to your Google review page. 1–3 stars are saved here and open a WhatsApp chat with you.</p></div></div>
       <div className="app-two">
         <div className="app-card" style={{ textAlign: "center" }}>
           <h2>Your feedback page</h2>
@@ -23,9 +23,11 @@ export default async function Reviews() {
           <p className="muted" style={{ fontSize: 13.5, wordBreak: "break-all" }}>{link}</p>
           <div className="btn-row" style={{ justifyContent: "center" }}>
             <a className="app-btn pri" href={`/f/${biz.feedback_slug}`} target="_blank" rel="noopener">Open feedback screen</a>
-            <a className="app-btn" href={qr} download="feedback-qr.png">Download QR to print</a>
+            <Link className="app-btn" href="/app/reviews/print">Print QR cards</Link>
+            <a className="app-btn" href={qr} download="review-qr.png">Download QR</a>
           </div>
-          {!biz.google_review_url && <p className="muted" style={{ fontSize: 13.5, marginTop: 14 }}>Add your Google review link in <Link href="/app/settings" style={{ textDecoration: "underline" }}>settings</Link> so happy customers are sent there.</p>}
+          {!biz.google_review_url && <p className="muted" style={{ fontSize: 13.5, marginTop: 14 }}>Add your Google review link or Place ID in <Link href="/app/settings" style={{ textDecoration: "underline" }}>settings</Link> so 4–5 star customers are sent there.</p>}
+          {!biz.review_whatsapp && <p className="muted" style={{ fontSize: 13.5, marginTop: 8 }}>Add your WhatsApp number in <Link href="/app/settings" style={{ textDecoration: "underline" }}>settings</Link> so 1–3 star customers can chat with you.</p>}
         </div>
         <div className="app-card" style={{ overflowX: "auto" }}>
           <h2>All feedback ({rows.length})</h2>

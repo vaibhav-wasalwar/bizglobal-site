@@ -19,9 +19,15 @@ export async function autoMessage(bizId: number, customerId: number, kind: Kind)
     const [recent] = await sql`SELECT 1 FROM wa_messages WHERE customer_id = ${customerId} AND kind = ${kind}
                                AND created_at > now() - ${GAP[kind]}::interval AND status <> 'failed' LIMIT 1`;
     if (recent) return;
-    const body = fill(String(t.body), String(c.name), []);
+    // The coupon picked in Offers > Automatic offers goes in as {{2}} when the template has one.
+    const col = kind === "thanks" ? "welcome_coupon_id" : kind === "birthday" ? "birthday_coupon_id" : "winback_coupon_id";
+    const [cp] = /\{\{2\}\}/.test(String(t.body))
+      ? await sql`SELECT co.code FROM businesses b JOIN coupons co ON co.id = (to_jsonb(b) ->> ${col})::bigint AND co.active WHERE b.id = ${bizId}`
+      : [];
+    const extra = /\{\{2\}\}/.test(String(t.body)) ? [String(cp?.code || "-")] : [];
+    const body = fill(String(t.body), String(c.name), extra);
     try {
-      const metaId = await sendTemplate(s as never, String(c.phone), String(t.meta_name), String(t.language), [firstName(String(c.name))]);
+      const metaId = await sendTemplate(s as never, String(c.phone), String(t.meta_name), String(t.language), [firstName(String(c.name)), ...extra]);
       await sql`INSERT INTO wa_messages (business_id, customer_id, phone, body, kind, status, meta_id) VALUES (${bizId}, ${customerId}, ${c.phone}, ${body}, ${kind}, 'sent', ${metaId})`;
     } catch (e) {
       await sql`INSERT INTO wa_messages (business_id, customer_id, phone, body, kind, status, error) VALUES (${bizId}, ${customerId}, ${c.phone}, ${body}, ${kind}, 'failed', ${(e as Error).message.slice(0, 300)})`;

@@ -33,6 +33,7 @@ export function generate(kind: string, b: Biz, keywords: string[], topic: string
       `Q: How can I pay?\nA: Cash, UPI and cards are all accepted.`,
     ].join("\n\n");
   }
-  const d = `${b.name} is a ${what}${where}${kw.length ? ` known for ${kw.join(", ")}` : ""}. We focus on friendly service, fair prices and a great experience every visit. Regulars earn rewards with our loyalty card, and we'd love to hear what you think, so leave us a review after your visit.${topic.trim() ? ` ${topic.trim()}.` : ""}`;
+  const article = b.category ? `${/^[aeiou]/i.test(b.category) ? "an" : "a"} ${b.category}` : "a local favourite";
+  const d = `${b.name} is ${article}${where}${kw.length ? ` known for ${kw.join(", ")}` : ""}. We focus on friendly service, fair prices and a great experience every visit. Regulars earn rewards with our loyalty card, and we'd love to hear what you think, so leave us a review after your visit.${topic.trim() ? ` ${topic.trim()}.` : ""}`;
   return d.slice(0, 700);
 }

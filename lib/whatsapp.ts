@@ -40,5 +40,5 @@ export async function sendResetLink(email: string, link: string): Promise<void> 
   console.info(`[email:stub] Password reset link for ${email}: ${link}`);
 }
 
-/** In development, return the code/link to the browser so the flow can be tested without a provider. */
-export const exposeDevSecrets = () => process.env.NODE_ENV !== "production" && !whatsappConfigured();
+/** Show the code/link on screen when no WhatsApp provider is set up: always in development, and in production only if SHOW_TEST_CODES=1 (local testing; never set this on the live site). */
+export const exposeDevSecrets = () => !whatsappConfigured() && (process.env.NODE_ENV !== "production" || process.env.SHOW_TEST_CODES === "1");

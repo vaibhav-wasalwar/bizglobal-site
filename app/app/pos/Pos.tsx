@@ -16,16 +16,19 @@ async function api<T>(url: string, body?: unknown): Promise<T & { error?: string
   return res.json().catch(() => ({ error: "Something went wrong." }));
 }
 
+type Loy = { on: boolean; mode: string; needed: number; pointValue: number; customer: string | null; balance: { stamps: number; points: number } | null; stampsEarned: number; pointsEarned: number; pointsRedeemed: number; redeemed: boolean };
+
 export default function Pos({ today, inclusive, loyalty, categories, items, tables }: {
-  today: string; inclusive: boolean; loyalty: boolean; categories: { id: number; name: string }[]; items: Item[]; tables: string[];
+  today: string; inclusive: boolean; loyalty: "" | "stamps" | "points"; categories: { id: number; name: string }[]; items: Item[]; tables: string[];
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<number | 0>(0);
   const [cart, setCart] = useState<Line[]>([]);
-  const [form, setForm] = useState({ table_name: "", payment_mode: "cash", phone: "", name: "", coupon: "", extra_discount: "", redeem: false });
+  const [form, setForm] = useState({ table_name: "", payment_mode: "cash", phone: "", name: "", coupon: "", extra_discount: "", redeem: false, redeem_points: "" });
   const [orderId, setOrderId] = useState<number | null>(null);
   const [totals, setTotals] = useState<Totals>(EMPTY);
+  const [loy, setLoy] = useState<Loy | null>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,14 +55,14 @@ export default function Pos({ today, inclusive, loyalty, categories, items, tabl
 
   const payload = useMemo(() => ({
     items: cart.map((l) => (l.id ? { id: l.id, qty: l.qty, price: l.price } : { name: l.name, price: l.price, qty: l.qty, gst_rate: l.gst_rate ?? 0 })),
-    ...form, extra_discount: Number(form.extra_discount) || 0, order_id: orderId ?? undefined,
+    ...form, extra_discount: Number(form.extra_discount) || 0, redeem_points: Number(form.redeem_points) || 0, order_id: orderId ?? undefined,
   }), [cart, form, orderId]);
 
   useEffect(() => {
-    if (!cart.length) { setTotals(EMPTY); setErr(""); return; }
+    if (!cart.length) { setTotals(EMPTY); setErr(""); setLoy(null); return; }
     const t = setTimeout(async () => {
-      const r = await api<{ totals: Totals }>("/api/biz/bills", { ...payload, preview: true });
-      if (r.error) setErr(r.error); else { setErr(""); setTotals(r.totals); }
+      const r = await api<{ totals: Totals; loyalty: Loy }>("/api/biz/bills", { ...payload, preview: true });
+      if (r.error) setErr(r.error); else { setErr(""); setTotals(r.totals); setLoy(r.loyalty); }
     }, 250);
     return () => clearTimeout(t);
   }, [payload, cart.length]);
@@ -85,7 +88,7 @@ export default function Pos({ today, inclusive, loyalty, categories, items, tabl
     setCust(null); setCustErr("");
   };
   const [cancelId, setCancelId] = useState<number | null>(null);
-  const clear = () => { setCart([]); setOrderId(null); setForm({ table_name: "", payment_mode: "cash", phone: "", name: "", coupon: "", extra_discount: "", redeem: false }); };
+  const clear = () => { setCart([]); setOrderId(null); setForm({ table_name: "", payment_mode: "cash", phone: "", name: "", coupon: "", extra_discount: "", redeem: false, redeem_points: "" }); };
 
   async function save() {
     setBusy(true); setMsg("");
@@ -111,7 +114,7 @@ export default function Pos({ today, inclusive, loyalty, categories, items, tabl
     if (cancelId !== b.id) { setCancelId(b.id); setTimeout(() => setCancelId((c) => (c === b.id ? null : c)), 4000); return; }
     setCancelId(null);
     const r = await api(`/api/biz/bills/${b.id}/cancel`, {});
-    if (r.error) { setMsg(""); setErr(r.error); } else setMsg(`Bill #${b.bill_no} cancelled. Stamps and stock were put back.`);
+    if (r.error) { setMsg(""); setErr(r.error); } else setMsg(`Bill #${b.bill_no} cancelled. Stamps, points, coupon use and stock were put back.`);
     loadBills();
   }
   function exportCsv() {
@@ -230,7 +233,15 @@ export default function Pos({ today, inclusive, loyalty, categories, items, tabl
               <label>Coupon<input value={form.coupon} onChange={(e) => setForm((f) => ({ ...f, coupon: e.target.value.toUpperCase() }))} /></label>
               <label>Extra discount ₹<input value={form.extra_discount} onChange={set("extra_discount")} type="number" min={0} /></label>
             </div>
-            {loyalty && <label className="check"><input type="checkbox" checked={form.redeem} onChange={set("redeem")} /> Redeem loyalty reward</label>}
+            {loyalty === "stamps" && <label className="check"><input type="checkbox" checked={form.redeem} onChange={set("redeem")} /> Redeem loyalty reward</label>}
+            {loyalty === "points" && <label>Redeem points{loy?.balance ? ` (has ${loy.balance.points})` : ""}<input value={form.redeem_points} onChange={set("redeem_points")} type="number" min={0} placeholder="0" /></label>}
+            {loyalty && loy?.balance && (
+              <p className="muted pos-loy">
+                {loy.customer || "Customer"}: {loyalty === "stamps" ? `${loy.balance.stamps} of ${loy.needed} stamps${loy.stampsEarned ? " · +1 stamp with this bill" : ""}${loy.balance.stamps >= loy.needed ? " · 🎁 reward ready" : ""}`
+                  : `${loy.balance.points} points (₹${Math.floor(loy.balance.points * loy.pointValue)})${loy.pointsEarned ? ` · +${loy.pointsEarned} with this bill` : ""}`}
+              </p>
+            )}
+            {loyalty && form.phone && loy && !loy.balance && <p className="muted pos-loy">New customer: {loyalty === "stamps" ? (loy.stampsEarned ? "first stamp with this bill" : "no stamp (bill under the minimum)") : `+${loy.pointsEarned} points with this bill`}.</p>}
           </div>
           <div className="totals">
             <div><span>Subtotal</span><span>{rs(totals.subtotal)}</span></div>

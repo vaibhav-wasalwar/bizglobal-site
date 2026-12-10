@@ -1,3 +1,4 @@
+import { program } from "@/lib/loyalty";
 import { requireSql } from "@/lib/db";
 import { bizId, requireBusiness, todayIST } from "@/lib/biz";
 import Pos from "./Pos";
@@ -17,7 +18,7 @@ export default async function PosPage() {
     <Pos
       today={todayIST()}
       inclusive={!!biz.gst_inclusive}
-      loyalty={biz.stamps_needed > 0}
+      loyalty={program(biz).on ? program(biz).mode : ""}
       categories={categories.map((c) => ({ id: Number(c.id), name: String(c.name) }))}
       items={items.map((i) => ({ id: Number(i.id), category_id: i.category_id ? Number(i.category_id) : null, name: String(i.name), price: Number(i.price),
         gst_rate: Number(i.gst_rate), veg: !!i.veg, available: !!i.available, stock: i.stock == null ? null : Number(i.stock) }))}

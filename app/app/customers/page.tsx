@@ -2,6 +2,7 @@ import Link from "next/link";
 import ActionForm from "@/components/ActionForm";
 import { addCustomer } from "../actions";
 import { requireSql } from "@/lib/db";
+import { program } from "@/lib/loyalty";
 import { fmtDate, inr, bizId, requireBusiness } from "@/lib/biz";
 
 type R = Record<string, string | number | Date | null>;
@@ -11,11 +12,12 @@ export default async function Customers({ searchParams }: { searchParams: Promis
   const like = `%${q.replace(/[%_]/g, "")}%`;
   const sql = requireSql();
   const [{ biz }, rows] = await Promise.all([requireBusiness(), sql`
-    SELECT c.id, c.name, c.phone, c.stamps, c.rewards, c.birthday,
+    SELECT c.id, c.name, c.phone, c.stamps, c.points, c.rewards, c.birthday,
            count(v.id)::int AS visits, coalesce(sum(v.amount - v.discount), 0)::int AS spend, max(v.created_at) AS last_visit
     FROM customers c LEFT JOIN visits v ON v.customer_id = c.id
     WHERE c.business_id = ${id} AND (${q} = '' OR c.name ILIKE ${like} OR c.phone LIKE ${like})
     GROUP BY c.id ORDER BY max(v.created_at) DESC NULLS LAST, c.created_at DESC LIMIT 300` as Promise<R[]>]);
+  const p = program(biz);
   return (
     <>
       <div className="app-top">
@@ -33,12 +35,12 @@ export default async function Customers({ searchParams }: { searchParams: Promis
         </div>
         <div className="app-card" style={{ overflowX: "auto" }}>
           <table>
-            <thead><tr><th>Customer</th><th>Visits</th><th>Spend</th><th>Stamps</th><th>Last visit</th><th></th></tr></thead>
+            <thead><tr><th>Customer</th><th>Visits</th><th>Spend</th><th>Loyalty</th><th>Last visit</th><th></th></tr></thead>
             <tbody>{rows.map((c) => (
               <tr key={String(c.id)}>
                 <td><b>{String(c.name || "—")}</b><br /><span className="muted" style={{ fontSize: 13 }}>+{String(c.phone)}</span></td>
                 <td>{String(c.visits)}</td><td>{inr(c.spend as number)}</td>
-                <td>{biz.stamps_needed > 0 ? `${c.stamps}/${biz.stamps_needed}` : "—"}</td>
+                <td>{!p.on ? "—" : p.mode === "points" ? `${c.points} pts` : `${c.stamps}/${p.needed} stamps`}</td>
                 <td>{c.last_visit ? fmtDate(c.last_visit) : "—"}</td>
                 <td><Link className="app-btn sm" href={`/app/visit?phone=${c.phone}`}>Log visit</Link></td>
               </tr>

@@ -5,7 +5,10 @@ import { sessionClaims, type User } from "./users";
 
 export type Business = {
   id: number; name: string; city: string; phone: string; google_review_url: string;
-  stamps_needed: number; reward_text: string; reward_value: number; feedback_slug: string | null; setup_qr_printed: boolean;
+  stamps_needed: number; reward_text: string; reward_value: number;
+  loyalty_active: boolean; loyalty_mode: string; stamp_min_bill: number; points_per_100: number | string; point_value: number | string; card_theme: string;
+  birthday_coupon_id: number | null; winback_coupon_id: number | null; welcome_coupon_id: number | null;
+  feedback_slug: string | null; setup_qr_printed: boolean; review_whatsapp?: string;
 };
 
 export type FullBusiness = Business & {

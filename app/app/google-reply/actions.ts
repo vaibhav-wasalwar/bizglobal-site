@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { requireSql } from "@/lib/db";
 import { requireBusiness } from "@/lib/biz";
 import { suggestReply, templateReply } from "@/lib/google";
+import { redirect } from "next/navigation";
+import { gbpConfigured, listLocations, postReply, syncReviews } from "@/lib/gbp";
 import type { ActionState } from "../actions";
 
 const str = (f: FormData, k: string, max = 1000) => String(f.get(k) ?? "").trim().slice(0, max);
@@ -49,6 +51,7 @@ export async function suggest(f: FormData) {
   const text = templateReply(s, Number(r.rating), String(r.reviewer)) || suggestReply(Number(r.rating), String(r.reviewer), String(r.comment), biz.name);
   await sql`UPDATE google_reviews SET reply = ${text}, reply_source = 'auto' WHERE id = ${r.id}`;
   revalidatePath("/app", "layout");
+  redirect(`/app/google-reply?g=suggested#r${r.id}`);
 }
 
 export async function saveReply(f: FormData) {
@@ -61,4 +64,53 @@ export async function deleteReview(f: FormData) {
   const { biz } = await requireBusiness();
   await requireSql()`DELETE FROM google_reviews WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
   revalidatePath("/app", "layout");
+}
+
+/** Saves the reply and posts it on Google (synced reviews, when connected). */
+export async function postToGoogle(f: FormData) {
+  const { biz } = await requireBusiness();
+  const id = Number(f.get("id"));
+  const text = str(f, "reply", 2000);
+  if (!text) redirect("/app/google-reply?g=empty");
+  let msg = "posted";
+  try { await postReply(biz.id, id, text, "manual"); }
+  catch (e) {
+    console.error("[google reply]", (e as Error).message);
+    await requireSql()`UPDATE google_reviews SET reply = ${text}, reply_source = 'manual' WHERE id = ${id} AND business_id = ${biz.id}`;
+    msg = "postfail";
+  }
+  revalidatePath("/app", "layout");
+  redirect(`/app/google-reply?g=${msg}`);
+}
+
+export async function syncNow() {
+  const { biz } = await requireBusiness();
+  let msg = "synced";
+  try { const r = await syncReviews(biz.id); msg = `synced&n=${r.synced}&r=${r.replied}`; }
+  catch (e) { console.error("[google sync]", (e as Error).message); msg = "syncfail"; }
+  revalidatePath("/app", "layout");
+  redirect(`/app/google-reply?g=${msg}`);
+}
+
+export async function chooseLocation(f: FormData) {
+  const { me, biz } = await requireBusiness();
+  if (me.role !== "owner" || !gbpConfigured()) redirect("/app/google-reply");
+  const sql = requireSql();
+  const [s] = await sql`SELECT refresh_token FROM google_settings WHERE business_id = ${biz.id}`;
+  if (!s?.refresh_token) redirect("/app/google-reply");
+  // Only accept a location this Google login really manages.
+  const loc = (await listLocations(String(s.refresh_token))).find((l) => l.location === str(f, "location", 200) && l.account === str(f, "account", 200));
+  if (!loc) redirect("/app/google-reply?g=badloc");
+  await sql`UPDATE google_settings SET account_name = ${loc.account}, location_name = ${loc.location}, location_title = ${loc.title} WHERE business_id = ${biz.id}`;
+  try { await syncReviews(biz.id); } catch { /* shown on the page */ }
+  revalidatePath("/app", "layout");
+  redirect("/app/google-reply?g=located");
+}
+
+export async function disconnectGoogle() {
+  const { me, biz } = await requireBusiness();
+  if (me.role !== "owner") redirect("/app/google-reply");
+  await requireSql()`UPDATE google_settings SET refresh_token = NULL, account_name = '', location_name = '', location_title = '' WHERE business_id = ${biz.id}`;
+  revalidatePath("/app", "layout");
+  redirect("/app/google-reply?g=disconnected");
 }

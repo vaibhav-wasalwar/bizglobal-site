@@ -3,8 +3,10 @@ import ActionForm from "@/components/ActionForm";
 import { requireSql } from "@/lib/db";
 import { bizId, requireBusiness, fmtDate } from "@/lib/biz";
 import { AUDIENCES, audience, connected, waLink } from "@/lib/wa";
-import { deleteTemplate, draftTemplate, saveAuto, saveConnection, saveTemplate, sendBroadcast } from "./actions";
+import { addStarters, deleteTemplate, draftTemplate, saveAuto, saveConnection, saveTemplate, sendBroadcast } from "./actions";
 import LinkList from "./LinkList";
+import Picker from "./Picker";
+import { ConfirmButton } from "../qr-menu/ui";
 
 export const metadata = { title: "WhatsApp" };
 type R = Record<string, string | number | boolean | Date | null>;
@@ -37,6 +39,7 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
   return (
     <>
       <div className="app-top"><div><h1>WhatsApp</h1><p className="muted" style={{ margin: 0 }}>Send offers and reminders to groups of customers.{isConnected ? " Sending through your WhatsApp Business API number." : " Until you connect the WhatsApp Business API, you send each message from your own WhatsApp with one tap."}</p></div></div>
+      <p style={{ margin: "0 0 14px" }}><span className={`badge ${isConnected ? "g" : ""}`}>{isConnected ? "Connected to WhatsApp Cloud API" : "Tap-to-send mode"}</span>{!isConnected && <> <Link className="u muted" style={{ fontSize: 13.5 }} href="/app/whatsapp?tab=connect">Connect the API</Link></>}</p>
       <div className="stat-grid">
         <div className="app-card stat"><div className="k">Customers</div><div className="v">{Number(cust.n)}</div></div>
         <div className="app-card stat"><div className="k">Messages · 30 days</div><div className="v">{Number(stats.ok)}</div></div>
@@ -69,14 +72,15 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
         <div className="app-two">
           <div className="app-card">
             <h2>Send a broadcast</h2>
-            {templates.length === 0 ? <p className="muted">First <Link className="u" href="/app/whatsapp?tab=templates">create a message template</Link>.</p> : (
+            {templates.length === 0 ? (
+              <>
+                <p className="muted">You need a message template first. Start with our ready-made ones (birthday, we miss you, thank you, festival offer, review request) and edit them as you like.</p>
+                <form action={addStarters}><button className="app-btn pri">Add 5 ready-made templates</button></form>
+              </>
+            ) : (
               <ActionForm action={sendBroadcast} submit="Prepare messages" busyText="Preparing…">
-                <label>Message<select name="template_id">{templates.map((t) => <option key={String(t.id)} value={String(t.id)}>{String(t.title)}</option>)}</select></label>
+                <Picker cloud={isConnected} templates={templates.map((t) => ({ id: Number(t.id), title: String(t.title), body: String(t.body), meta: !!t.meta_name }))} />
                 <label>Send to<select name="audience">{counts.map((a) => <option key={a.key} value={a.key}>{a.label} · {a.n}</option>)}</select></label>
-                <div className="row">
-                  <label>Value for {"{{2}}"}<input name="extra2" placeholder="20% off" maxLength={100} /></label>
-                  <label>Value for {"{{3}}"}<input name="extra3" maxLength={100} /></label>
-                </div>
               </ActionForm>
             )}
           </div>
@@ -87,7 +91,7 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
                 <thead><tr><th>When</th><th>Message</th><th>To</th><th>Sent</th><th></th></tr></thead>
                 <tbody>{broadcasts.map((b) => (
                   <tr key={String(b.id)}><td>{fmtDate(b.created_at)}</td><td>{String(b.title || "—")}</td><td>{AUDIENCES.find((a) => a.key === b.audience)?.label.split(" (")[0]}</td>
-                    <td>{Number(b.sent)}/{Number(b.total)}{b.mode === "cloud" ? " · API" : ""}</td><td><Link className="app-btn sm" href={`/app/whatsapp?b=${b.id}`}>Open</Link></td></tr>
+                    <td>{Number(b.sent)}/{Number(b.total)}{Number(b.failed) ? <span style={{ color: "#ff9ea4" }}> · {Number(b.failed)} failed</span> : null}<br /><span className="muted" style={{ fontSize: 12.5 }}>{b.mode === "cloud" ? "automatic" : "tap-to-send"}</span></td><td><Link className="app-btn sm" href={`/app/whatsapp?b=${b.id}`}>Open</Link></td></tr>
                 ))}</tbody>
               </table>
             )}
@@ -116,18 +120,18 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
           </div>
           <div className="app-card">
             <h2>Your templates ({templates.length})</h2>
-            {templates.length === 0 && <p className="muted">No templates yet.</p>}
+            {templates.length === 0 && <><p className="muted">No templates yet.</p><form action={addStarters}><button className="app-btn sm">Add 5 ready-made templates</button></form></>}
             <ul className="attn">{templates.map((t) => (
               <li key={String(t.id)}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
                   <b>{String(t.title)}</b>
                   <span style={{ whiteSpace: "nowrap" }}>
                     <Link className="app-btn sm" href={`/app/whatsapp?tab=templates&edit=${t.id}`}>Edit</Link>{" "}
-                    <form action={deleteTemplate} style={{ display: "inline" }}><input type="hidden" name="id" value={String(t.id)} /><button className="app-btn sm" title="Delete">✕</button></form>
+                    <form action={deleteTemplate} style={{ display: "inline" }}><input type="hidden" name="id" value={String(t.id)} /><ConfirmButton label="✕" confirmLabel="Delete?" /></form>
                   </span>
                 </div>
                 <div className="muted" style={{ whiteSpace: "pre-wrap", marginTop: 6 }}>{String(t.body)}</div>
-                {t.meta_name ? <span className="badge g" style={{ marginTop: 6 }}>Meta: {String(t.meta_name)}</span> : null}
+                {t.meta_name ? <span className="badge g" style={{ marginTop: 6 }}>Meta name: {String(t.meta_name)} ({String(t.language)})</span> : <span className="badge n" style={{ marginTop: 6 }}>Tap-to-send only</span>}
               </li>
             ))}</ul>
           </div>
@@ -146,6 +150,7 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
               </div>
             ))}
           </ActionForm>
+          <p className="muted" style={{ fontSize: 13.5 }}>Want a coupon in these messages? Put {"{{2}}"} in the template and pick the coupon in <Link className="u" href="/app/offers">Offers → Automatic offers</Link>.</p>
         </div>
       )}
 
