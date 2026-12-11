@@ -749,3 +749,14 @@ details.pay summary::-webkit-details-marker { display: none; }
 .od-pill.billed { background: var(--a-okb); color: var(--a-okf); }
 .od-pill.served { background: var(--a-on); color: var(--a-blf); }
 @media (max-width: 1100px) { .ord-stats { grid-template-columns: 1fr 1fr; } .ord-cols { grid-template-columns: 1fr; } }
+
+/* ===== Scrollbars: thin, rounded, match the theme ===== */
+:root { --sb-thumb: #c3cad8; --sb-hover: #f08a24; }
+html:has(.app-shell), .app-shell, .pos2 { --sb-thumb: #39425a; }
+html[data-theme="light"]:has(.app-shell), html[data-theme="light"] .app-shell, html[data-theme="light"] .pos2 { --sb-thumb: #c3cad8; }
+* { scrollbar-width: thin; scrollbar-color: var(--sb-thumb) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--sb-thumb); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--sb-hover); }
+::-webkit-scrollbar-corner { background: transparent; }
