@@ -48,7 +48,7 @@ export function PrintButton({ auto = false }: { auto?: boolean }) {
 export function ConfirmButton({ label, confirmLabel, className = "app-btn sm" }: { label: string; confirmLabel: string; className?: string }) {
   const [armed, setArmed] = useState(false);
   return (
-    <button className={className} style={armed ? { borderColor: "#c0392b", color: "#ff9ea4" } : undefined}
+    <button className={className} style={armed ? { borderColor: "#c0392b", color: "var(--a-erf)" } : undefined}
       onClick={(e) => { if (!armed) { e.preventDefault(); setArmed(true); setTimeout(() => setArmed(false), 4000); } }}>
       {armed ? confirmLabel : label}
     </button>

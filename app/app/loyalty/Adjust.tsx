@@ -10,7 +10,7 @@ export default function Adjust({ id, unit }: { id: number; unit: string }) {
       <input type="hidden" name="id" value={id} />
       <input name="delta" type="number" placeholder={`± ${unit}`} aria-label={`Add or remove ${unit}`} required />
       <button className="app-btn sm" disabled={pending}>{pending ? "…" : "Adjust"}</button>
-      {state.error && <span className="muted" style={{ color: "#ff9ea4", fontSize: 12.5 }}>{state.error}</span>}
+      {state.error && <span className="muted" style={{ color: "var(--a-erf)", fontSize: 12.5 }}>{state.error}</span>}
     </form>
   );
 }

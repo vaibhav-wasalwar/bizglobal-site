@@ -41,7 +41,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
           <div className="stat-grid">
             <div className="app-card stat"><div className="k">Sales</div><div className="v">{inr(Math.round(s.sales))}</div><div className="s">{s.bills} bills · {inr(Math.round(s.visitSales))} from visits</div></div>
             <div className="app-card stat"><div className="k">Expenses</div><div className="v">{inr(Math.round(s.expenses + s.salaries))}</div><div className="s">{inr(Math.round(s.salaries))} salaries</div></div>
-            <div className="app-card stat"><div className="k">Profit (before tax)</div><div className="v" style={{ color: s.profit < 0 ? "#ff9ea4" : undefined }}>{inr(Math.round(s.profit))}</div><div className="s">GST taken out of sales and costs</div></div>
+            <div className="app-card stat"><div className="k">Profit (before tax)</div><div className="v" style={{ color: s.profit < 0 ? "var(--a-erf)" : undefined }}>{inr(Math.round(s.profit))}</div><div className="s">GST taken out of sales and costs</div></div>
             <div className="app-card stat"><div className="k">{s.gstPayable < 0 ? "GST credit" : "GST payable"}</div><div className="v">{inr(Math.abs(Math.round(s.gstPayable)))}</div><div className="s">{s.gstPayable < 0 ? "you paid more GST on expenses than you collected" : "collected − paid on expenses"}</div></div>
           </div>
           <div className="dash-grid">

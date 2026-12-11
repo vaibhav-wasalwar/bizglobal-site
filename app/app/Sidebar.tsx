@@ -5,6 +5,7 @@ import { useState } from "react";
 import { NAV } from "./nav";
 import { NavIcon } from "./icons";
 import { brand } from "@/lib/content";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export default function Shell({ bizName, newOrders = 0, children }: { bizName: string; newOrders?: number; children: React.ReactNode }) {
   const path = usePathname();
@@ -27,7 +28,8 @@ export default function Shell({ bizName, newOrders = 0, children }: { bizName: s
             ))}
           </div>
         ))}
-        <form action="/api/auth/logout" method="post" style={{ marginTop: 18 }}>
+        <div style={{ marginTop: 18 }}><ThemeToggle /></div>
+        <form action="/api/auth/logout" method="post">
           <button className="app-side-out"><span className="i"><NavIcon name="logout" /></span>Sign out</button>
         </form>
       </aside>

@@ -400,7 +400,7 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
                         <td style={{ whiteSpace: "nowrap" }}>
                           <button className="app-btn sm" onClick={() => openReceipt(b.id)}>View</button>{" "}
                           {b.status === "paid" && Date.now() - new Date(b.created_at).getTime() < 24 * 3600e3 && <><button className="app-btn sm" onClick={() => reopen(b)}>＋ Add items</button>{" "}</>}
-                          {b.status === "paid" && <button className="app-btn sm" onClick={() => cancel(b)} style={cancelId === b.id ? { borderColor: "#c0392b", color: "#ff9ea4" } : undefined}>{cancelId === b.id ? "Sure? Cancel bill" : "Cancel"}</button>}
+                          {b.status === "paid" && <button className="app-btn sm" onClick={() => cancel(b)} style={cancelId === b.id ? { borderColor: "#c0392b", color: "var(--a-erf)" } : undefined}>{cancelId === b.id ? "Sure? Cancel bill" : "Cancel"}</button>}
                         </td>
                       </tr>
                     ))}</tbody>

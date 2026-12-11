@@ -79,7 +79,7 @@ export default async function GoogleReply({ searchParams }: { searchParams: Prom
             {located && <form action={syncNow}><button className="app-btn sm pri">Sync reviews now</button></form>}
             {me.role === "owner" && <Link className="app-btn sm" href="/app/google-reply?pick=1">{located ? "Change location" : "Choose location"}</Link>}
             {me.role === "owner" && <form action={disconnectGoogle}><ConfirmButton label="Disconnect" confirmLabel="Sure? Disconnect" /></form>}
-            {s.last_error ? <span className="muted" style={{ color: "#ff9ea4", fontSize: 13 }}>Last error: {String(s.last_error)}</span> : null}
+            {s.last_error ? <span className="muted" style={{ color: "var(--a-erf)", fontSize: 13 }}>Last error: {String(s.last_error)}</span> : null}
           </div>
         )}
       </div>

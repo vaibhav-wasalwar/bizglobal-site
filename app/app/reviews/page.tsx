@@ -35,7 +35,7 @@ export default async function Reviews() {
             <thead><tr><th>Rating</th><th>Comment</th><th>From</th><th>When</th><th></th></tr></thead>
             <tbody>{rows.map((f) => (
               <tr key={String(f.id)} style={f.resolved ? { opacity: 0.55 } : undefined}>
-                <td className="stars">{"★".repeat(Number(f.rating))}<span style={{ color: "#4a5470" }}>{"★".repeat(5 - Number(f.rating))}</span></td>
+                <td className="stars">{"★".repeat(Number(f.rating))}<span style={{ color: "var(--a-b4)" }}>{"★".repeat(5 - Number(f.rating))}</span></td>
                 <td>{String(f.comment || "—")}</td>
                 <td>{String(f.name || "")}{f.phone ? <><br /><span className="muted" style={{ fontSize: 13 }}>+{String(f.phone)}</span></> : null}</td>
                 <td>{fmtDate(f.created_at)}</td>

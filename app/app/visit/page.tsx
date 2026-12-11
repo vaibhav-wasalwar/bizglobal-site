@@ -39,7 +39,7 @@ export default async function LogVisit({ searchParams }: { searchParams: Promise
       </div>
       <div className="app-card">
         <h2>How it works</h2>
-        <ul className="ticks" style={{ color: "#c9cfdd" }}>
+        <ul className="ticks" style={{ color: "var(--a-tx2)" }}>
           <li>New numbers are added to your customer list automatically.</li>
           {p.mode === "points" ? <><li>Each visit earns {p.per100} points per ₹100 spent (after discounts).</li><li>Type how many points to use and they come off the bill.</li></>
             : <><li>Each visit adds a stamp to their loyalty card.</li><li>When the card is full, tick &quot;Redeem reward&quot; on their next visit.</li></>}

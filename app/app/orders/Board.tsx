@@ -118,7 +118,7 @@ export default function Board({ initial }: { initial: Order[] }) {
                     <div style={{ display: "flex", gap: 6 }}>
                       <button className="app-btn sm pri" onClick={() => move(o, c.next)}>{c.btn}</button>
                       <button className="app-btn sm" onClick={() => bill(o)}>Bill</button>
-                      {c.key === "new" && <button className="app-btn sm" onClick={() => move(o, "cancelled")} title="Cancel order" style={confirmId === o.id ? { borderColor: "#c0392b", color: "#ff9ea4" } : undefined}>{confirmId === o.id ? "Sure?" : "✕"}</button>}
+                      {c.key === "new" && <button className="app-btn sm" onClick={() => move(o, "cancelled")} title="Cancel order" style={confirmId === o.id ? { borderColor: "#c0392b", color: "var(--a-erf)" } : undefined}>{confirmId === o.id ? "Sure?" : "✕"}</button>}
                     </div>
                   </div>
                 </div>

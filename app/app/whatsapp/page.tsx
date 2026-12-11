@@ -91,7 +91,7 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
                 <thead><tr><th>When</th><th>Message</th><th>To</th><th>Sent</th><th></th></tr></thead>
                 <tbody>{broadcasts.map((b) => (
                   <tr key={String(b.id)}><td>{fmtDate(b.created_at)}</td><td>{String(b.title || "—")}</td><td>{AUDIENCES.find((a) => a.key === b.audience)?.label.split(" (")[0]}</td>
-                    <td>{Number(b.sent)}/{Number(b.total)}{Number(b.failed) ? <span style={{ color: "#ff9ea4" }}> · {Number(b.failed)} failed</span> : null}<br /><span className="muted" style={{ fontSize: 12.5 }}>{b.mode === "cloud" ? "automatic" : "tap-to-send"}</span></td><td><Link className="app-btn sm" href={`/app/whatsapp?b=${b.id}`}>Open</Link></td></tr>
+                    <td>{Number(b.sent)}/{Number(b.total)}{Number(b.failed) ? <span style={{ color: "var(--a-erf)" }}> · {Number(b.failed)} failed</span> : null}<br /><span className="muted" style={{ fontSize: 12.5 }}>{b.mode === "cloud" ? "automatic" : "tap-to-send"}</span></td><td><Link className="app-btn sm" href={`/app/whatsapp?b=${b.id}`}>Open</Link></td></tr>
                 ))}</tbody>
               </table>
             )}

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { brand } from "@/lib/content";
+import ThemeToggle from "@/components/ThemeToggle";
 
 const NAV = [
   { href: "/me", label: "My cards", icon: "▭" },
@@ -29,6 +30,7 @@ export default function MeShell({ name, phone, children }: { name: string; phone
               <span className="i">{i.icon}</span>{i.label}
             </Link>
           ))}
+          <ThemeToggle className="side-link" />
           <form action="/api/auth/logout" method="post">
             <button className="side-link"><span className="i">⇥</span>Sign out</button>
           </form>
