@@ -5,7 +5,7 @@ export type TeamNavItem = { href: string; label: string; icon: string; perm: Per
 export const TEAM_NAV: { title: string; items: TeamNavItem[] }[] = [
   { title: "MONITOR", items: [
     { href: "/team", label: "Dashboard", icon: "dashboard", perm: "dashboard" },
-    { href: "/team/monitoring", label: "Data monitoring", icon: "activity", perm: "dashboard", soon: true },
+    { href: "/team/monitoring", label: "Data monitoring", icon: "activity", perm: "dashboard" },
   ] },
   { title: "SELL", items: [
     { href: "/team/leads", label: "Leads", icon: "target", perm: "leads", soon: true },

@@ -780,3 +780,24 @@ html[data-theme="light"]:has(.app-shell), html[data-theme="light"] .app-shell, h
 .chips a { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--a-inbd); color: var(--a-tx2); font-size: 13.5px; font-weight: 600; }
 .chips a.on { background: var(--a-on); color: var(--a-hi); border-color: var(--a-b4); }
 @media (max-width: 1100px) { .team-grid { grid-template-columns: 1fr; } }
+
+/* ===== Team panel · module 2: dashboard & data monitoring ===== */
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.usage { display: grid; gap: 10px; margin-top: 6px; }
+.usage-row { display: grid; grid-template-columns: 170px 1fr 48px; gap: 12px; align-items: center; font-size: 14.5px; }
+.usage-row b { text-align: right; color: var(--a-hi); }
+.usage-bar { height: 10px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--bd); overflow: hidden; }
+.usage-bar i { display: block; height: 100%; background: var(--acc); border-radius: 6px; }
+.mon-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.mon-tools form { display: flex; gap: 8px; }
+.mon-tools input { min-width: 220px; }
+.mon-table td { white-space: nowrap; }
+.mon-table th { white-space: normal; vertical-align: bottom; }
+.mon-table td.al { white-space: normal; min-width: 220px; font-size: 13.5px; }
+.mon-table .num { text-align: right; }
+.mon-trend { font-size: 12.5px; font-weight: 700; margin-left: 6px; }
+.mon-trend.up { color: #22a06b; }
+.mon-trend.down { color: #e5484d; }
+.mon-scroll { overflow-x: auto; }
+.mod-flags { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 700px) { .usage-row { grid-template-columns: 120px 1fr 40px; } .mon-tools input { min-width: 0; } }

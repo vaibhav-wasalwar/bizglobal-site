@@ -1,59 +1,133 @@
 import Link from "next/link";
 import { requireSql } from "@/lib/db";
-import { fmtDate } from "@/lib/biz";
-import { ACTION_PERMS, canView, LEVEL_LABEL, MODULE_PERMS, requireTeam, roleLabel } from "@/lib/team";
+import { inr } from "@/lib/biz";
+import { canView, MODULE_PERMS, requireTeam, roleLabel } from "@/lib/team";
+import { ago, businessMetrics, HEALTH_LABEL, HEALTH_ORDER, HEALTH_TONE, platformSummary, USAGE } from "@/lib/monitor";
 
-export const metadata = { title: "Team workspace" };
+export const metadata = { title: "Team dashboard" };
 
 export default async function TeamHome({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
   const [{ me, perms }, sp] = await Promise.all([requireTeam(), searchParams]);
+  const showTeam = canView(perms, "team");
   const sql = requireSql();
-  const [[c], mine] = await Promise.all([
-    sql`SELECT (SELECT count(*) FROM businesses)::int AS businesses,
-               (SELECT count(*) FROM users WHERE kind = 'team' AND active)::int AS team,
-               (SELECT count(*) FROM leads WHERE created_at > now() - interval '30 days')::int AS leads,
-               (SELECT count(*) FROM demo_requests WHERE status = 'new')::int AS demos`,
-    me.id ? sql`SELECT created_at, action, target, details FROM audit_log WHERE actor_id = ${me.id} ORDER BY created_at DESC LIMIT 6` : Promise.resolve([]),
+  const [biz, { totals: t, days }, team] = await Promise.all([
+    businessMetrics(),
+    platformSummary(),
+    showTeam
+      ? sql`SELECT u.id, u.name, u.role, u.last_login_at,
+                   (SELECT count(*) FROM audit_log a WHERE a.actor_id = u.id AND a.created_at > now() - interval '24 hours')::int AS actions
+            FROM users u WHERE u.kind = 'team' AND u.active ORDER BY u.last_login_at DESC NULLS LAST LIMIT 8`
+      : Promise.resolve([]),
   ]);
+
   const hour = new Date(Date.now() + 5.5 * 3600e3).getUTCHours();
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const denied = MODULE_PERMS.find((p) => p.key === sp.denied);
 
+  const count = { risk: 0, watch: 0, healthy: 0, new: 0 };
+  biz.forEach((b) => count[b.health]++);
+  const attention = biz.filter((b) => b.health === "risk" || b.health === "watch")
+    .sort((a, b) => HEALTH_ORDER[a.health] - HEALTH_ORDER[b.health] || b.revenue_30 - a.revenue_30).slice(0, 6);
+  const usage = USAGE.map((u) => ({ ...u, n: biz.filter((b) => b.uses[u.key]).length })).sort((a, b) => b.n - a.n);
+  const total = Math.max(biz.length, 1);
+  const top = [...biz].filter((b) => b.bills_today > 0).sort((a, b) => b.revenue_today - a.revenue_today).slice(0, 5);
+  const maxBills = Math.max(1, ...days.map((d) => d.bills));
+  const niceMax = Math.ceil(maxBills / 5) * 5;
+
   return (
     <>
       <div className="app-top">
-        <div><h1>{hello}, {me.name.split(" ")[0]}</h1><p className="muted" style={{ margin: 0 }}>You are signed in as <b>{roleLabel(me.role)}</b>. The full dashboard with live monitoring is the next module.</p></div>
+        <div>
+          <h1>{hello}, {me.name.split(" ")[0]}</h1>
+          <p className="muted" style={{ margin: 0 }}>How BizGlobal businesses are doing right now. Signed in as <b>{roleLabel(me.role)}</b>.</p>
+        </div>
+        <Link href="/team/monitoring" className="app-btn pri">Open data monitoring</Link>
       </div>
       {denied && <div className="msg err" style={{ marginBottom: 16 }}>Your role doesn&apos;t have access to {denied.label}. Ask the super admin if you need it.</div>}
-      <div className="stat-grid" style={{ marginBottom: 18 }}>
-        <div className="app-card stat"><div className="k">Businesses on BizGlobal</div><div className="v">{c.businesses}</div></div>
-        <div className="app-card stat"><div className="k">Active team members</div><div className="v">{c.team}</div></div>
-        <div className="app-card stat"><div className="k">Call-back requests · 30 days</div><div className="v">{c.leads}</div></div>
-        <div className="app-card stat"><div className="k">New demo bookings</div><div className="v">{c.demos}</div></div>
+
+      <div className="stat-grid">
+        <div className="app-card stat"><div className="k">Businesses</div><div className="v">{t.businesses}</div><div className="s">+{t.new_7} this week</div></div>
+        <div className="app-card stat"><div className="k">Billing in last 7 days</div><div className="v">{t.billing_7}</div><div className="s">{Math.round((t.billing_7 / total) * 100)}% of businesses</div></div>
+        <div className="app-card stat"><div className="k">Bills today, all businesses</div><div className="v">{t.bills_today}</div><div className="s">{inr(Math.round(t.revenue_today))} billed</div></div>
+        <div className="app-card stat"><div className="k">Need attention</div><div className="v">{count.risk + count.watch}</div><div className="s"><span className="badge r">{count.risk} at risk</span> <span className="badge o">{count.watch} watch</span></div></div>
       </div>
-      <div className="app-two">
+
+      <div className="dash-grid">
         <div className="app-card">
-          <h2>What your role can do</h2>
-          <table>
-            <tbody>
-              {MODULE_PERMS.map((p) => (
-                <tr key={p.key}><td>{p.label}</td><td style={{ textAlign: "right" }}>{canView(perms, p.key) ? <span className="badge g">{LEVEL_LABEL[perms[p.key]]}</span> : <span className="muted">No access</span>}</td></tr>
-              ))}
-              {ACTION_PERMS.filter((p) => perms[p.key] === "yes").map((p) => (
-                <tr key={p.key}><td>{p.label}</td><td style={{ textAlign: "right" }}><span className="badge b">Allowed</span></td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="app-card">
-          <h2>Your recent activity</h2>
-          {mine.length === 0 ? <p className="muted">Nothing yet.</p> : (
-            <table><tbody>{(mine as Record<string, string | Date>[]).map((r, i) => (
-              <tr key={i}><td className="muted" style={{ whiteSpace: "nowrap" }}>{fmtDate(r.created_at)}</td><td><b>{String(r.action)}</b> {String(r.target)}<br /><span className="muted" style={{ fontSize: 13 }}>{String(r.details)}</span></td></tr>
+          <div className="row-between"><h2>Bills per day, all businesses</h2><span className="muted" style={{ fontSize: 14 }}>Last 30 days</span></div>
+          <div className="chart">
+            <span className="chart-max">{niceMax} bills</span>
+            {days.map((d, i) => (
+              <div key={d.label} className={`bar${i === days.length - 1 ? " today" : ""}`}
+                style={{ height: `${(d.bills / niceMax) * 100}%` }} data-tip={`${d.label}: ${d.bills} bills · ${inr(Math.round(d.revenue))}`} />
+            ))}
+          </div>
+          <div className="chart-x"><span>{days[0]?.label}</span><span>{days[15]?.label}</span><span>Today</span></div>
+          <h2 style={{ marginTop: 22 }}>Busiest today</h2>
+          {top.length === 0 ? <p className="muted">No bills yet today.</p> : (
+            <table><tbody>{top.map((b) => (
+              <tr key={b.id}><td><Link href={`/team/monitoring/${b.id}`}><b>{b.name}</b></Link> <span className="muted" style={{ fontSize: 13 }}>{b.city}</span></td>
+                <td className="muted" style={{ textAlign: "right" }}>{b.bills_today} bill{b.bills_today === 1 ? "" : "s"}</td><td style={{ textAlign: "right" }}><b>{inr(Math.round(b.revenue_today))}</b></td></tr>
             ))}</tbody></table>
           )}
-          {canView(perms, "audit") && <p style={{ marginTop: 12 }}><Link className="u" href="/team/audit">Open the full audit log</Link></p>}
         </div>
+        <div className="app-card">
+          <div className="row-between"><h2>Needs attention</h2><Link href="/team/monitoring?h=attention" className="muted" style={{ fontSize: 14 }}>See all</Link></div>
+          {attention.length === 0 ? (
+            <p className="muted" style={{ textAlign: "center", padding: "40px 0" }}>All businesses look fine.</p>
+          ) : (
+            <ul className="attn">
+              {attention.map((b) => (
+                <li key={b.id}>
+                  <div className="row-between">
+                    <Link href={`/team/monitoring/${b.id}`}><b>{b.name}</b></Link>
+                    <span className={`badge ${HEALTH_TONE[b.health]}`}>{HEALTH_LABEL[b.health]}</span>
+                  </div>
+                  <span className="muted">{b.alerts.filter((a) => a.tone !== "b").map((a) => a.text).join(" · ")}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <div className={showTeam ? "app-two" : ""} style={{ marginBottom: 18 }}>
+        <div className="app-card">
+          <div className="row-between"><h2>Which modules businesses use</h2><span className="muted" style={{ fontSize: 14 }}>Last 30 days</span></div>
+          <div className="usage">
+            {usage.map((u) => (
+              <div key={u.key} className="usage-row">
+                <span>{u.label}</span>
+                <span className="usage-bar"><i style={{ width: `${(u.n / total) * 100}%` }} /></span>
+                <b>{u.n}/{biz.length}</b>
+              </div>
+            ))}
+          </div>
+        </div>
+        {showTeam && (
+          <div className="app-card">
+            <div className="row-between"><h2>Team today</h2><Link href="/team/members" className="muted" style={{ fontSize: 14 }}>Team & roles</Link></div>
+            <table>
+              <thead><tr><th>Member</th><th>Last sign-in</th><th style={{ textAlign: "right" }}>Actions · 24 h</th></tr></thead>
+              <tbody>
+                {(team as Record<string, unknown>[]).map((m) => (
+                  <tr key={String(m.id)}>
+                    <td><b>{String(m.name)}</b><br /><span className="muted" style={{ fontSize: 13 }}>{roleLabel(String(m.role))}</span></td>
+                    <td className="muted">{ago((m.last_login_at as Date) || null)}</td>
+                    <td style={{ textAlign: "right" }}>{Number(m.actions)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="stat-grid">
+        <div className="app-card stat"><div className="k">Customers across businesses</div><div className="v">{Number(t.customers).toLocaleString("en-IN")}</div></div>
+        <div className="app-card stat"><div className="k">Healthy businesses</div><div className="v">{count.healthy}</div><div className="s">{count.new} new this week</div></div>
+        <div className="app-card stat"><div className="k">Call-back requests · 30 days</div><div className="v">{t.leads}</div></div>
+        <div className="app-card stat"><div className="k">New demo bookings</div><div className="v">{t.demos}</div></div>
       </div>
     </>
   );

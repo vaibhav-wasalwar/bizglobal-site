@@ -1,5 +1,6 @@
 import { dailyAutomations } from "@/lib/wa-auto";
 import { syncAll } from "@/lib/gbp";
+import { snapshotDay } from "@/lib/monitor";
 
 // Runs once a day. The Render cron job (scripts/render-cron.mjs) calls it with "Authorization: Bearer <CRON_SECRET>";
 // other schedulers (e.g. cron-job.org) can call /api/cron/daily?key=<CRON_SECRET>.
@@ -9,5 +10,7 @@ export async function GET(req: Request) {
   if (!secret || key !== secret) return new Response("Forbidden", { status: 403 });
   const sent = await dailyAutomations();
   const googleReplies = await syncAll().catch(() => 0);
-  return Response.json({ ok: true, sent, googleReplies });
+  // Team panel data monitoring: keep a per-business row for yesterday (India time).
+  const snapshot = await snapshotDay().catch((e) => { console.error("snapshotDay", e); return 0; });
+  return Response.json({ ok: true, sent, googleReplies, snapshot });
 }

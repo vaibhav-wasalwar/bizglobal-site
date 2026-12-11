@@ -499,3 +499,27 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS audit_log_created_idx ON audit_log (created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_log_actor_idx ON audit_log (actor_id, created_at DESC);
+
+-- ===== BizGlobal team panel · module 2: data monitoring =====
+-- One row per business per day (India time), written by the daily cron for the day before.
+-- Live numbers on /team come straight from bills/visits/etc.; this table keeps cheap history.
+CREATE TABLE IF NOT EXISTS business_daily_stats (
+  business_id   bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  day           date NOT NULL,
+  bills         integer NOT NULL DEFAULT 0,
+  revenue       numeric(14,2) NOT NULL DEFAULT 0,
+  orders        integer NOT NULL DEFAULT 0,
+  qr_orders     integer NOT NULL DEFAULT 0,
+  visits        integer NOT NULL DEFAULT 0,
+  new_customers integer NOT NULL DEFAULT 0,
+  feedback      integer NOT NULL DEFAULT 0,
+  low_ratings   integer NOT NULL DEFAULT 0,
+  wa_sent       integer NOT NULL DEFAULT 0,
+  wa_failed     integer NOT NULL DEFAULT 0,
+  active        boolean NOT NULL DEFAULT false,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (business_id, day)
+);
+CREATE INDEX IF NOT EXISTS business_daily_stats_day_idx ON business_daily_stats (day);
+CREATE INDEX IF NOT EXISTS orders_biz_time_idx ON orders (business_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS wa_messages_biz_time_idx ON wa_messages (business_id, created_at DESC);
