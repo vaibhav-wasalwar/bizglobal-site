@@ -760,3 +760,23 @@ html[data-theme="light"]:has(.app-shell), html[data-theme="light"] .app-shell, h
 ::-webkit-scrollbar-thumb { background: var(--sb-thumb); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--sb-hover); }
 ::-webkit-scrollbar-corner { background: transparent; }
+
+/* ── BizGlobal team workspace (/team) ── */
+.badge.b { background: var(--a-blb); color: var(--a-blf); }
+.badge.o { background: var(--a-orb); color: var(--a-orf); }
+.app-side-soon { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; color: var(--a-dim); font-weight: 600; font-size: 15px; cursor: default; }
+.app-side-soon .i { width: 20px; height: 20px; display: inline-grid; place-items: center; opacity: .6; flex: none; }
+.app-side-soon .soon { margin-left: auto; font-size: 10.5px; color: var(--a-dim); font-weight: 700; }
+.team-me { display: flex; align-items: center; gap: 10px; padding: 14px 10px 6px; margin-top: 10px; border-top: 1px solid var(--bd); color: var(--a-hi); }
+.team-me b { display: block; font-size: 14px; } .team-me small { color: var(--mu); font-size: 12.5px; }
+.team-av { width: 34px; height: 34px; border-radius: 50%; background: #f08a24; color: #1d1a16; display: grid; place-items: center; font-weight: 800; font-size: 13px; flex: none; }
+.team-grid { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
+.team-member { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--bd); }
+.team-member .grow { flex: 1; min-width: 0; } .team-member b { color: var(--a-hi); }
+.team-member.off { opacity: .55; }
+.perm-table select { width: auto; padding: 5px 8px; font-size: 13px; border-radius: 8px; }
+.perm-table td:not(:first-child), .perm-table th:not(:first-child) { text-align: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.chips a { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--a-inbd); color: var(--a-tx2); font-size: 13.5px; font-weight: 600; }
+.chips a.on { background: var(--a-on); color: var(--a-hi); border-color: var(--a-b4); }
+@media (max-width: 1100px) { .team-grid { grid-template-columns: 1fr; } }

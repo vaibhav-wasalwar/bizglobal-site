@@ -19,7 +19,7 @@ export function AddTeamMember() {
       <div className="row">
         <label>WhatsApp number (optional, for code sign-in)<input name="phone" type="tel" placeholder="98xxxxxxxx" /></label>
         <label>Role
-          <select name="role" defaultValue="member"><option value="member">Member</option><option value="manager">Manager</option></select>
+          <select name="role" defaultValue="sales"><option value="sales">Sales</option><option value="support">Support</option><option value="manager">Manager</option><option value="admin">Super admin</option></select>
         </label>
       </div>
       <label>Starting password (min 8 characters; share it with them privately)<input name="password" type="text" required minLength={8} autoComplete="off" /></label>

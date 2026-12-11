@@ -20,3 +20,4 @@ _incoming/
 .upd-otp/
 !.env.example
 .vercel-env.txt
+VERCEL-ENV-SECRETS.txt

@@ -127,7 +127,7 @@ async function Team() {
     <div className="acct-grid" style={{ alignItems: "start" }}>
       <div className="card">
         <h3>Add a team login</h3>
-        <p className="muted" style={{ fontSize: 14.5 }}>Team members sign in on the normal login page under the team tab.</p>
+        <p className="muted" style={{ fontSize: 14.5 }}>Team members sign in on the normal login page under the team tab. Roles, permissions and the audit log are in the <Link className="link" href="/team/members">team workspace</Link> (you can open it with this admin login).</p>
         <AddTeamMember />
       </div>
       <div className="card" style={{ overflowX: "auto" }}>

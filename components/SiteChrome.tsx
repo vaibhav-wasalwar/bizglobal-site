@@ -4,7 +4,7 @@ import Header from "./Header";
 import Footer from "./Footer";
 import Floating from "./Floating";
 
-const BARE = ["/login", "/register", "/join", "/forgot", "/reset", "/admin/login", "/app", "/f", "/me", "/m"];
+const BARE = ["/login", "/register", "/join", "/forgot", "/reset", "/admin/login", "/app", "/team", "/f", "/me", "/m"];
 
 /** Hides the marketing header/footer on sign-in pages. */
 export default function SiteChrome({ children }: { children: React.ReactNode }) {

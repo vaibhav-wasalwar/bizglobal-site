@@ -16,6 +16,13 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  // Team workspace: a team login, or the super admin's /admin login
+  if (path === "/team" || path.startsWith("/team/")) {
+    if (await verify(req.cookies.get(USER_COOKIE)?.value)) return NextResponse.next();
+    if (await verifySession(req.cookies.get(COOKIE)?.value)) return NextResponse.next();
+    return NextResponse.redirect(new URL("/login?tab=team", req.url));
+  }
+
   // Signed-in area for businesses, customers and the team
   if (path.startsWith("/account") || path === "/app" || path.startsWith("/app/") || path === "/me" || path.startsWith("/me/")) {
     if (await verify(req.cookies.get(USER_COOKIE)?.value)) return NextResponse.next();
@@ -24,4 +31,4 @@ export async function proxy(req: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/admin/:path*", "/account/:path*", "/app", "/app/:path*", "/me", "/me/:path*"] };
+export const config = { matcher: ["/admin/:path*", "/team", "/team/:path*", "/account/:path*", "/app", "/app/:path*", "/me", "/me/:path*"] };

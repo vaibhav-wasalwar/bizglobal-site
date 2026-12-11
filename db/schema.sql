@@ -464,3 +464,38 @@ ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS review_time timestamptz;
 ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS reply_time timestamptz;
 ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS posted boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS google_reviews_rid_idx ON google_reviews (business_id, review_id) WHERE review_id IS NOT NULL;
+
+-- ===== BizGlobal team panel · module 1: roles, permissions, login security, audit log (2026-12-11) =====
+-- Team roles: admin (super admin) / manager / sales / support. Old "member" logins become "sales".
+UPDATE users SET role = 'sales' WHERE kind = 'team' AND role = 'member';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_id bigint REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_logins integer NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version integer NOT NULL DEFAULT 1;  -- +1 signs the user out everywhere
+
+-- Permission matrix the super admin can edit. Missing rows fall back to the defaults in lib/team.ts.
+CREATE TABLE IF NOT EXISTS role_permissions (
+  role       text NOT NULL,
+  action     text NOT NULL,
+  level      text NOT NULL,      -- modules: full / all / own / view / none · sensitive actions: yes / no
+  updated_by bigint REFERENCES users(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (role, action)
+);
+
+-- Who did what, and when. Rows are only ever added.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id         bigserial PRIMARY KEY,
+  actor_id   bigint REFERENCES users(id) ON DELETE SET NULL,
+  actor_name text NOT NULL DEFAULT '',
+  actor_role text NOT NULL DEFAULT '',
+  category   text NOT NULL DEFAULT 'other',   -- security / team / modules / payments / login_as / other
+  action     text NOT NULL,
+  target     text NOT NULL DEFAULT '',
+  details    text NOT NULL DEFAULT '',
+  meta       jsonb NOT NULL DEFAULT '{}',
+  ip         text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS audit_log_created_idx ON audit_log (created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_actor_idx ON audit_log (actor_id, created_at DESC);
