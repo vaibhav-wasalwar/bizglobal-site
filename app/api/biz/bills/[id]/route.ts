@@ -6,7 +6,7 @@ import { fail, ok } from "@/lib/api";
 
 // GET: the bill for the receipt, or ?edit=1 for reopening it in the POS to add items.
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("pos");
   if (!ctx) return fail("Please sign in again.", 401);
   const { id } = await params;
   if (new URL(req.url).searchParams.get("edit")) {
@@ -23,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
 // POST: add/change items on a saved bill (same bill number). {preview:true} only works out totals.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("pos");
   if (!ctx) return fail("Please sign in again.", 401);
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as BillInput & { preview?: boolean };

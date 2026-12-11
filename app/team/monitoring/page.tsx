@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { inr } from "@/lib/biz";
-import { requirePerm } from "@/lib/team";
+import { requirePerm, seesAll } from "@/lib/team";
 import { ago, businessMetrics, HEALTH_LABEL, HEALTH_ORDER, HEALTH_TONE, type BizRow } from "@/lib/monitor";
 
 export const metadata = { title: "Data monitoring" };
@@ -27,9 +27,10 @@ function Trend({ now, before }: { now: number; before: number }) {
 }
 
 export default async function Monitoring({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const [, sp] = await Promise.all([requirePerm("dashboard"), searchParams]);
+  const [{ me, perms }, sp] = await Promise.all([requirePerm("dashboard"), searchParams]);
+  const mineOnly = !seesAll(perms, "dashboard");
   const h = sp.h ?? "", q = (sp.q ?? "").trim().toLowerCase(), sort = sp.sort ?? "health";
-  const all = await businessMetrics();
+  const all = await businessMetrics(mineOnly ? me.id ?? -1 : null);
   const count: Record<string, number> = { "": all.length, attention: 0, risk: 0, watch: 0, healthy: 0, new: 0 };
   all.forEach((b) => { count[b.health]++; if (b.health === "risk" || b.health === "watch") count.attention++; });
   const rows = all
@@ -41,7 +42,7 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
   return (
     <>
       <div className="app-top">
-        <div><h1>Data monitoring</h1><p className="muted" style={{ margin: 0 }}>Every business, how much they use BizGlobal, and who needs a call. Live numbers, India time.</p></div>
+        <div><h1>Data monitoring</h1><p className="muted" style={{ margin: 0 }}>{mineOnly ? "The businesses you manage or sold" : "Every business"}, how much they use BizGlobal, and who needs a call. Live numbers, India time.</p></div>
       </div>
       <div className="chips">
         {FILTERS.map(([k, label]) => <Link key={k} href={link({ h: k })} className={h === k ? "on" : ""}>{label} ({count[k]})</Link>)}

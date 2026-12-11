@@ -2,6 +2,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { requireSql } from "./db";
 import { sessionClaims, type User } from "./users";
+import { isOn, type BizModule } from "./modules";
 
 export type Business = {
   id: number; name: string; city: string; phone: string; google_review_url: string;
@@ -13,6 +14,7 @@ export type Business = {
 
 export type FullBusiness = Business & {
   address: string; category: string; description: string; gstin: string; gst_inclusive: boolean; new_orders: number;
+  off_modules: string[]; // modules the BizGlobal team switched off for this business
 };
 
 /**
@@ -27,12 +29,13 @@ export const requireBusiness = cache(async (): Promise<{ me: User; biz: FullBusi
   const [row] = await sql`
     SELECT u.id, u.kind, u.role, u.name, u.email, u.phone, u.business_id, b.name AS business_name,
            to_jsonb(b) AS biz,
-           (SELECT count(*) FROM orders o WHERE o.business_id = b.id AND o.status = 'new')::int AS new_orders
+           (SELECT count(*) FROM orders o WHERE o.business_id = b.id AND o.status = 'new')::int AS new_orders,
+           (SELECT coalesce(array_agg(m.module), '{}') FROM business_modules m WHERE m.business_id = b.id AND NOT m.enabled) AS off_modules
     FROM users u JOIN businesses b ON b.id = u.business_id
     WHERE u.id = ${claims.uid} AND u.kind = 'business' AND u.active`;
   if (!row) redirect("/login");
-  const { biz: b, new_orders, ...me } = row as User & { biz: FullBusiness; new_orders: number };
-  const biz = { ...b, id: Number(b.id), new_orders: Number(new_orders || 0) } as FullBusiness;
+  const { biz: b, new_orders, off_modules, ...me } = row as User & { biz: FullBusiness; new_orders: number; off_modules: string[] };
+  const biz = { ...b, id: Number(b.id), new_orders: Number(new_orders || 0), off_modules: off_modules ?? [] } as FullBusiness;
   // The cookie's business id was used to start loading page data early; make sure it is still right.
   if (claims.bid && claims.bid !== biz.id) redirect("/api/auth/refresh");
   if (!biz.feedback_slug) biz.feedback_slug = await ensureSlug(biz);
@@ -62,18 +65,24 @@ export const inr = (n: number | string | null | undefined) => { const v = Number
 export const fmtDate = (d: unknown) =>
   d instanceof Date ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : String(d ?? "");
 
-/** For API routes: the signed-in business user and their business, or null (no redirect). One round trip. */
-export async function apiBusiness(): Promise<{ me: User; biz: FullBusiness } | null> {
+/**
+ * For API routes: the signed-in business user and their business, or null (no redirect). One round trip.
+ * Pass module keys to also return null when the team has switched all of them off for this business.
+ */
+export async function apiBusiness(...modules: string[]): Promise<{ me: User; biz: FullBusiness } | null> {
   const claims = await sessionClaims();
   if (!claims || claims.kind !== "business") return null;
   const sql = requireSql();
   const [row] = await sql`
-    SELECT u.id, u.kind, u.role, u.name, u.email, u.phone, u.business_id, b.name AS business_name, to_jsonb(b) AS biz
+    SELECT u.id, u.kind, u.role, u.name, u.email, u.phone, u.business_id, b.name AS business_name, to_jsonb(b) AS biz,
+           (SELECT coalesce(array_agg(m.module), '{}') FROM business_modules m WHERE m.business_id = b.id AND NOT m.enabled) AS off_modules
     FROM users u JOIN businesses b ON b.id = u.business_id
     WHERE u.id = ${claims.uid} AND u.kind = 'business' AND u.active`;
   if (!row) return null;
-  const { biz, ...me } = row as User & { biz: FullBusiness };
-  return { me: me as User, biz: { ...biz, id: Number(biz.id), new_orders: 0 } };
+  const { biz, off_modules, ...me } = row as User & { biz: FullBusiness; off_modules: string[] };
+  const off = off_modules ?? [];
+  if (modules.length && modules.every((m) => off.includes(m))) return null;
+  return { me: me as User, biz: { ...biz, id: Number(biz.id), new_orders: 0, off_modules: off } };
 }
 
 /** Today / this month in India time. */
@@ -81,3 +90,10 @@ export const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().
 export const monthIST = () => todayIST().slice(0, 7);
 export const daysInMonth = (m: string) => { const [y, mo] = m.split("-").map(Number); return new Date(y, mo, 0).getDate(); };
 export const n = (v: unknown) => Number(v ?? 0) || 0;
+
+/** For pages of a switchable module: redirect to the dashboard when the team switched it off for this business. */
+export async function requireModule(key: BizModule) {
+  const ctx = await requireBusiness();
+  if (!isOn(ctx.biz.off_modules, key)) redirect(`/app?off=${key}`);
+  return ctx;
+}

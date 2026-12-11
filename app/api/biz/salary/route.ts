@@ -4,7 +4,7 @@ import { fail } from "@/lib/api";
 import { csv } from "@/lib/csv";
 
 export async function GET(req: Request) {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("salary");
   if (!ctx) return fail("Please sign in again.", 401);
   const m = new URL(req.url).searchParams.get("month") || "";
   const month = /^\d{4}-\d{2}$/.test(m) ? m : monthIST();

@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { biz } = await requireBusiness();
-  return <Shell bizName={biz.name} newOrders={biz.new_orders}>{children}</Shell>;
+  return <Shell bizName={biz.name} newOrders={biz.new_orders} off={biz.off_modules}>{children}</Shell>;
 }

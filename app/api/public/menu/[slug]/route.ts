@@ -5,7 +5,8 @@ import { fail, ok } from "@/lib/api";
 
 async function bizBySlug(slug: string) {
   const sql = requireSql();
-  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices FROM businesses WHERE feedback_slug = ${slug}`;
+  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices FROM businesses WHERE feedback_slug = ${slug}
+    AND NOT EXISTS (SELECT 1 FROM business_modules m WHERE m.business_id = businesses.id AND m.module = 'qr_menu' AND NOT m.enabled)`; // team can switch the QR menu off
   return b;
 }
 

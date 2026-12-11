@@ -4,7 +4,7 @@ import { MENU_COLUMNS, SAMPLE_ROWS, menuRows, xlsxBuffer } from "@/lib/menu-io";
 
 /** Menu spreadsheet: ?template=1 gives a sample file, otherwise the current menu. ?format=xlsx|csv */
 export async function GET(req: Request) {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("qr_menu");
   if (!ctx) return new Response("Please sign in.", { status: 401 });
   const u = new URL(req.url);
   const template = u.searchParams.get("template") === "1";

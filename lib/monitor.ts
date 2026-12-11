@@ -38,8 +38,11 @@ export const HEALTH_TONE: Record<Health, string> = { risk: "r", watch: "o", heal
 const n = (v: unknown) => Number(v ?? 0);
 const daysSince = (d: Date | null) => (d ? Math.floor((Date.now() - d.getTime()) / 86400e3) : null);
 
-/** Every business with its live numbers, usage flags, alerts and health. One round trip. */
-export async function businessMetrics(): Promise<BizRow[]> {
+/**
+ * Every business with its live numbers, usage flags, alerts and health. One round trip.
+ * Pass a team member id to get only the businesses they manage or sold (roles with "own only" access).
+ */
+export async function businessMetrics(ownerId: number | null = null): Promise<BizRow[]> {
   const sql = requireSql();
   const rows = (await sql`
     WITH t AS (SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today)
@@ -82,6 +85,7 @@ export async function businessMetrics(): Promise<BizRow[]> {
              EXISTS (SELECT 1 FROM google_reviews WHERE business_id = b.id) AS has_google,
              EXISTS (SELECT 1 FROM seo_content WHERE business_id = b.id) AS has_seo
     ) x ON true
+    WHERE ${ownerId}::bigint IS NULL OR b.account_manager_id = ${ownerId} OR b.sold_by = ${ownerId}
     ORDER BY b.name`) as Record<string, unknown>[];
 
   return rows.map((r) => {

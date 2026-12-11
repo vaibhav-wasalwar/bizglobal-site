@@ -5,7 +5,7 @@ import { fail, ok } from "@/lib/api";
 
 // POST {status}: move an order along the kitchen board. Billed orders never change.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("pos", "orders");
   if (!ctx) return fail("Please sign in again.", 401);
   const { id } = await params;
   const { status } = (await req.json().catch(() => ({}))) as { status?: string };

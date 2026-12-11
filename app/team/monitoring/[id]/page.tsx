@@ -2,17 +2,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { inr, fmtDate } from "@/lib/biz";
 import { requireSql } from "@/lib/db";
-import { requirePerm } from "@/lib/team";
+import { canView, requirePerm, seesAll } from "@/lib/team";
 import { ago, businessDays, businessMetrics, HEALTH_LABEL, HEALTH_TONE, USAGE } from "@/lib/monitor";
 
 export const metadata = { title: "Business monitoring" };
 
 export default async function BizMonitor({ params }: { params: Promise<{ id: string }> }) {
-  const [, { id }] = await Promise.all([requirePerm("dashboard"), params]);
+  const [{ me, perms }, { id }] = await Promise.all([requirePerm("dashboard"), params]);
   const bid = Number(id);
   if (!Number.isInteger(bid) || bid <= 0) notFound();
   const [all, days, owners] = await Promise.all([
-    businessMetrics(),
+    businessMetrics(seesAll(perms, "dashboard") ? null : me.id ?? -1),
     businessDays(bid),
     requireSql()`SELECT name, email, phone, role, last_login_at FROM users WHERE business_id = ${bid} AND kind = 'business' ORDER BY role = 'owner' DESC, id` as Promise<Record<string, unknown>[]>,
   ]);
@@ -29,6 +29,7 @@ export default async function BizMonitor({ params }: { params: Promise<{ id: str
           <h1>{b.name} <span className={`badge ${HEALTH_TONE[b.health]}`} style={{ verticalAlign: "middle" }}>{HEALTH_LABEL[b.health]}</span></h1>
           <p className="muted" style={{ margin: 0 }}>{b.city || "No city"} · joined {fmtDate(b.created_at)} · last active {ago(b.last_active)}</p>
         </div>
+        {canView(perms, "businesses") && <Link href={`/team/businesses/${b.id}`} className="app-btn">Account & modules</Link>}
       </div>
 
       {b.alerts.length > 0 && (
@@ -62,7 +63,7 @@ export default async function BizMonitor({ params }: { params: Promise<{ id: str
           <div className="mod-flags">
             {USAGE.map((u) => <span key={u.key} className={`badge ${b.uses[u.key] ? "g" : "n"}`}>{b.uses[u.key] ? "✓" : "–"} {u.label}</span>)}
           </div>
-          <p className="muted" style={{ fontSize: 13.5, marginTop: 12 }}>Green = used in the last 30 days. Switching modules on or off for a business comes with the Businesses module.</p>
+          <p className="muted" style={{ fontSize: 13.5, marginTop: 12 }}>Green = used in the last 30 days. Switch modules on or off under Account & modules.</p>
           <h2 style={{ marginTop: 18 }}>Other signals</h2>
           <table><tbody>
             <tr><td>Orders · 30 days</td><td style={{ textAlign: "right" }}>{b.orders_30} ({b.qr_orders_30} from QR menu)</td></tr>

@@ -6,7 +6,7 @@ import { fail, handler, ok } from "@/lib/api";
 
 // POST: save a bill (or {preview:true} to only work out totals).
 export const POST = handler(async (body) => {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("pos");
   if (!ctx) return fail("Please sign in again.", 401);
   if (body.preview) {
     const p = await priceBill(ctx.biz, body as BillInput);
@@ -25,7 +25,7 @@ export const POST = handler(async (body) => {
 
 // GET ?from=YYYY-MM-DD&to=YYYY-MM-DD (default today, India time)
 export async function GET(req: Request) {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("pos");
   if (!ctx) return fail("Please sign in again.", 401);
   const u = new URL(req.url);
   const re = /^\d{4}-\d{2}-\d{2}$/;

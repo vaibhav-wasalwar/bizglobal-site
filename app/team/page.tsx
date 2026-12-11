@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireSql } from "@/lib/db";
 import { inr } from "@/lib/biz";
-import { canView, MODULE_PERMS, requireTeam, roleLabel } from "@/lib/team";
+import { canView, MODULE_PERMS, requireTeam, roleLabel, seesAll } from "@/lib/team";
 import { ago, businessMetrics, HEALTH_LABEL, HEALTH_ORDER, HEALTH_TONE, platformSummary, USAGE } from "@/lib/monitor";
 
 export const metadata = { title: "Team dashboard" };
@@ -11,7 +11,7 @@ export default async function TeamHome({ searchParams }: { searchParams: Promise
   const showTeam = canView(perms, "team");
   const sql = requireSql();
   const [biz, { totals: t, days }, team] = await Promise.all([
-    businessMetrics(),
+    businessMetrics(seesAll(perms, "dashboard") ? null : me.id ?? -1),
     platformSummary(),
     showTeam
       ? sql`SELECT u.id, u.name, u.role, u.last_login_at,

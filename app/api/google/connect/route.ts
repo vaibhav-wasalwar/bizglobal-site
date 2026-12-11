@@ -6,7 +6,7 @@ import { sign } from "@/lib/session";
 
 // Sends the owner to Google to allow BizGlobal to read reviews and post replies.
 export async function GET(req: Request) {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("google");
   const origin = publicOrigin(req);
   if (!ctx) return NextResponse.redirect(publicUrl("/login", req));
   if (ctx.me.role !== "owner" || !gbpConfigured()) return NextResponse.redirect(publicUrl("/app/google-reply", req));

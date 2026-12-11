@@ -9,7 +9,7 @@ import { verify } from "@/lib/session";
 export async function GET(req: Request) {
   const u = new URL(req.url);
   const back = (msg: string) => NextResponse.redirect(publicUrl(`/app/google-reply?g=${msg}`, req));
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("google");
   if (!ctx) return NextResponse.redirect(publicUrl("/login", req));
   if (!gbpConfigured()) return back("off");
   if (u.searchParams.get("error")) return back("denied");

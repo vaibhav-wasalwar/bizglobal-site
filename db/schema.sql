@@ -523,3 +523,20 @@ CREATE TABLE IF NOT EXISTS business_daily_stats (
 CREATE INDEX IF NOT EXISTS business_daily_stats_day_idx ON business_daily_stats (day);
 CREATE INDEX IF NOT EXISTS orders_biz_time_idx ON orders (business_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS wa_messages_biz_time_idx ON wa_messages (business_id, created_at DESC);
+
+-- ===== BizGlobal team panel · module 3: businesses + module switches =====
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';   -- trial / active / paused / cancelled
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS plan_id integer REFERENCES plans(id) ON DELETE SET NULL;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS trial_ends_on date;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS account_manager_id bigint REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS sold_by bigint REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS team_notes text NOT NULL DEFAULT '';
+-- Per-business module switches. No row = module is on. A row with enabled = false hides it from that business.
+CREATE TABLE IF NOT EXISTS business_modules (
+  business_id bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  module      text NOT NULL,
+  enabled     boolean NOT NULL DEFAULT true,
+  updated_by  bigint REFERENCES users(id) ON DELETE SET NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (business_id, module)
+);

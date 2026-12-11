@@ -12,7 +12,7 @@ export const TEAM_NAV: { title: string; items: TeamNavItem[] }[] = [
     { href: "/team/calendar", label: "Demos & follow-ups", icon: "calendar", perm: "followups", soon: true },
   ] },
   { title: "CLIENTS", items: [
-    { href: "/team/businesses", label: "Businesses", icon: "store", perm: "businesses", soon: true },
+    { href: "/team/businesses", label: "Businesses", icon: "store", perm: "businesses" },
     { href: "/team/onboarding", label: "Onboarding", icon: "check", perm: "businesses", soon: true },
     { href: "/team/payments", label: "Plans & payments", icon: "rupee", perm: "payments", soon: true },
     { href: "/team/tickets", label: "Support tickets", icon: "ticket", perm: "tickets", soon: true },

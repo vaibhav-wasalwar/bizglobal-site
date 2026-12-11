@@ -4,7 +4,7 @@ import { fail, ok } from "@/lib/api";
 
 // Click-to-send mode: the owner opened this customer's WhatsApp link.
 export async function POST(req: Request) {
-  const ctx = await apiBusiness();
+  const ctx = await apiBusiness("whatsapp");
   if (!ctx) return fail("Please sign in again.", 401);
   const { id } = (await req.json().catch(() => ({}))) as { id?: number };
   const sql = requireSql();

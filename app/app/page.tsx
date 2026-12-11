@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { requireSql } from "@/lib/db";
 import { inr, bizId, requireBusiness } from "@/lib/biz";
+import { moduleLabel } from "@/lib/modules";
 
 type R = Record<string, number | string | null>;
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ off?: string }> }) {
+  const off = (await searchParams).off;
   const id = await bizId();
   const sql = requireSql();
   const [{ biz }, [[v], [c], [r], days, lows, ready, [setup]]] = await Promise.all([requireBusiness(), Promise.all([
@@ -54,6 +56,7 @@ export default async function Dashboard() {
         </div>
       </div>
 
+      {off && <div className="msg err" style={{ marginBottom: 16 }}>{moduleLabel(off)} is not switched on for your business. Contact BizGlobal support to add it.</div>}
       <div className="stat-grid">
         <div className="app-card stat"><div className="k">Revenue logged · 30 days</div><div className="v">{inr(v.revenue)}</div><div className="s">{v.visits} visits</div></div>
         <div className="app-card stat"><div className="k">Customers</div><div className="v">{c.customers}</div><div className="s">{comeBack}% come back</div></div>

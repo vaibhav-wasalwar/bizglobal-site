@@ -3,11 +3,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { NAV } from "./nav";
+import { moduleForPath } from "@/lib/modules";
 import { NavIcon } from "./icons";
 import { brand } from "@/lib/content";
 import ThemeToggle from "@/components/ThemeToggle";
 
-export default function Shell({ bizName, newOrders = 0, children }: { bizName: string; newOrders?: number; children: React.ReactNode }) {
+export default function Shell({ bizName, newOrders = 0, off = [], children }: { bizName: string; newOrders?: number; off?: string[]; children: React.ReactNode }) {
+  const shown = (href: string) => { const m = moduleForPath(href); return !m || !off.includes(m); };
   const path = usePathname();
   const [open, setOpen] = useState(false);
   return (
@@ -17,7 +19,7 @@ export default function Shell({ bizName, newOrders = 0, children }: { bizName: s
           <span className="logo-mark">{brand.name.charAt(0)}</span>
           <span><b>{brand.name}</b><small>{bizName}</small></span>
         </Link>
-        {NAV.map((g) => (
+        {NAV.map((g) => ({ ...g, items: g.items.filter((i) => shown(i.href)) })).filter((g) => g.items.length).map((g) => (
           <div key={g.title}>
             <h6>{g.title}</h6>
             {g.items.map((i) => (

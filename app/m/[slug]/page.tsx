@@ -9,7 +9,8 @@ export default async function MenuPage({ params, searchParams }: { params: Promi
   const { t } = await searchParams;
   const sql = getSql();
   if (!sql) notFound();
-  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices, menu_footer FROM businesses WHERE feedback_slug = ${slug}`;
+  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices, menu_footer FROM businesses WHERE feedback_slug = ${slug}
+    AND NOT EXISTS (SELECT 1 FROM business_modules m WHERE m.business_id = businesses.id AND m.module = 'qr_menu' AND NOT m.enabled)`;
   if (!b) notFound();
   const [categories, items] = await Promise.all([
     sql`SELECT id, name FROM menu_categories WHERE business_id = ${b.id} ORDER BY sort, name`,
