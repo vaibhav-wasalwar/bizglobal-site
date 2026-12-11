@@ -1,0 +1,50 @@
+# Render Blueprint for BizGlobal (Next.js app + daily cron).
+# Render dashboard > New > Blueprint > pick this GitHub repo. Secret values are asked for once on first setup.
+services:
+  - type: web
+    name: bizglobal-site
+    runtime: node
+    region: singapore          # same region as the Neon database
+    plan: 0.5c-512mb           # paid "Starter" size: no sleeping. Use 1c-2g if the site feels slow.
+    branch: main
+    autoDeploy: true           # every push to main redeploys
+    buildCommand: npm ci && npm run build
+    startCommand: npm start    # next start listens on Render's PORT automatically
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: CRON_SECRET
+        generateValue: true
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      - key: NEXT_PUBLIC_WHATSAPP_NUMBER
+        sync: false
+
+  - type: cron
+    name: bizglobal-daily
+    runtime: node
+    region: singapore
+    plan: 0.5c-512mb           # billed per second of run time (a few paise a day)
+    schedule: "30 4 * * *"     # 04:30 UTC = 10:00 AM IST
+    branch: main
+    buildCommand: "true"
+    startCommand: node scripts/render-cron.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: CRON_SECRET
+        fromService:
+          name: bizglobal-site
+          type: web
+          envVarKey: CRON_SECRET
+      - key: CRON_URL
+        sync: false            # e.g. https://bizglobal-site.onrender.com/api/cron/daily
