@@ -1,3 +1,4 @@
+import { publicUrl } from "@/lib/site";
 import { requireSql } from "@/lib/db";
 import { fail, handler, ok, s } from "@/lib/api";
 import { randomToken, sha256 } from "@/lib/password";
@@ -15,7 +16,7 @@ export const POST = handler(async (body, req) => {
   if (user) {
     const token = randomToken();
     await sql`INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (${sha256(token)}, ${user.id}, now() + interval '1 hour')`;
-    const link = new URL(`/reset?token=${token}`, req.url).toString();
+    const link = publicUrl(`/reset?token=${token}`, req).toString();
     await sendResetLink(email, link);
     if (exposeDevSecrets()) devLink = link;
   }

@@ -1,5 +1,7 @@
-# Render Blueprint for BizGlobal (Next.js app + daily cron).
-# Render dashboard > New > Blueprint > pick this GitHub repo. Secret values are asked for once on first setup.
+# Render setup for BizGlobal's API (reference; the services can also be made by hand in the dashboard).
+# Pages stay on Vercel; Vercel forwards /api/* here when its API_ORIGIN env var is set (see next.config.ts).
+# Do NOT set API_ORIGIN on Render. NEXT_PUBLIC_SITE_URL here = the public Vercel site address.
+# SESSION_SECRET and CRON_SECRET must be the same values as on Vercel.
 services:
   - type: web
     name: bizglobal-site
@@ -23,7 +25,7 @@ services:
       - key: SESSION_SECRET
         sync: false
       - key: CRON_SECRET
-        generateValue: true
+        sync: false
       - key: NEXT_PUBLIC_SITE_URL
         sync: false
       - key: NEXT_PUBLIC_WHATSAPP_NUMBER
@@ -47,4 +49,4 @@ services:
           type: web
           envVarKey: CRON_SECRET
       - key: CRON_URL
-        sync: false            # e.g. https://bizglobal-site.onrender.com/api/cron/daily
+        sync: false            # the Render web service URL + /api/cron/daily

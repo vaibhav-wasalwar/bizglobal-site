@@ -1,3 +1,4 @@
+import { publicUrl } from "@/lib/site";
 import { NextResponse } from "next/server";
 import { currentUser, startUserSession, USER_COOKIE } from "@/lib/users";
 
@@ -5,10 +6,10 @@ import { currentUser, startUserSession, USER_COOKIE } from "@/lib/users";
 export async function GET(req: Request) {
   const me = await currentUser();
   if (!me) {
-    const res = NextResponse.redirect(new URL("/login", req.url), 303);
+    const res = NextResponse.redirect(publicUrl("/login", req), 303);
     res.cookies.delete(USER_COOKIE);
     return res;
   }
   await startUserSession({ id: me.id, kind: me.kind });
-  return NextResponse.redirect(new URL(me.kind === "business" ? "/app" : "/account", req.url), 303);
+  return NextResponse.redirect(publicUrl(me.kind === "business" ? "/app" : "/account", req), 303);
 }
