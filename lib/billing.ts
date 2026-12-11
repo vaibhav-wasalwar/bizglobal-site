@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { requireSql } from "./db";
 import { autoMessage } from "./wa-auto";
-import { calc, MODES, type CouponRow, type Line } from "./pos";
+import { calc, couponDiscount, MODES, type CouponRow, type Line } from "./pos";
 import { applyLoyalty, checkCoupon, program, progressLine, type Program } from "./loyalty";
 import { normalizePhone } from "./users";
 import { n } from "./biz";
@@ -135,4 +135,117 @@ export async function cancelBill(biz: Biz, billId: number) {
   if (b.coupon_code) await sql`UPDATE coupons SET uses = greatest(uses - 1, 0) WHERE business_id = ${biz.id} AND code = ${b.coupon_code}`;
   await sql`UPDATE menu_items m SET stock = m.stock + bi.qty FROM bill_items bi WHERE bi.bill_id = ${billId} AND bi.item_id = m.id AND m.stock IS NOT NULL`;
   return { ok: true };
+}
+
+// ===== Adding items to a saved bill =====
+// The bill keeps its number, customer, coupon and any loyalty reward used. Items, table,
+// payment mode and extra discount can change; totals, GST, stock and loyalty are worked out again.
+export const EDIT_HOURS = 24;
+
+type SavedBill = Record<string, unknown> & { id: number; bill_no: number; phone: string; coupon_code: string | null };
+type SavedVisit = { id: number; customer_id: number; stamps_added: number; reward_redeemed: boolean; points_earned: number; points_redeemed: number } | undefined;
+
+async function loadSaved(biz: Biz, billId: number) {
+  const sql = requireSql();
+  const [bill] = (await sql`SELECT *, created_at > now() - make_interval(hours => ${EDIT_HOURS}) AS recent
+    FROM bills WHERE id = ${billId} AND business_id = ${biz.id}`) as SavedBill[];
+  if (!bill) return { error: "Bill not found." };
+  if (bill.status !== "paid") return { error: "This bill is cancelled, so items can't be added." };
+  if (!bill.recent) return { error: `Items can only be added to bills from the last ${EDIT_HOURS} hours.` };
+  const [visit] = (await sql`SELECT id, customer_id, stamps_added, reward_redeemed, points_earned, points_redeemed FROM visits WHERE bill_id = ${billId}`) as SavedVisit[];
+  return { bill, visit };
+}
+
+/** Prices the new item list for a saved bill (nothing is saved). */
+async function priceEdit(biz: Biz, bill: SavedBill, visit: SavedVisit, items: BillInput["items"], extra: number) {
+  const sql = requireSql();
+  const { lines, error } = await resolveLines(biz.id, items);
+  if (error || !lines) return { error };
+  const gross = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  let discount = Math.max(0, Number(extra) || 0);
+  const code = bill.coupon_code || "";
+  if (code) {
+    // The coupon was checked when the bill was first saved, so only its value is worked out again.
+    const [row] = (await sql`SELECT * FROM coupons WHERE business_id = ${biz.id} AND code = ${code}`) as CouponRow[];
+    if (row) {
+      const r = couponDiscount({ ...row, active: true, uses: 0, max_uses: 0, expires_on: null }, gross, "0000-00-00");
+      if (r.error) return { error: r.error };
+      discount += r.off!;
+    }
+  }
+  const p = program(biz);
+  const left = () => Math.max(0, gross - discount);
+  let pointsRedeemed = 0;
+  if (visit?.reward_redeemed) discount += Math.min(p.rewardValue, left());
+  if (visit && Number(visit.points_redeemed) > 0 && p.pointValue > 0) {
+    pointsRedeemed = Math.min(Number(visit.points_redeemed), Math.floor(left() / p.pointValue));
+    discount += pointsRedeemed * p.pointValue;
+  }
+  const totals = calc(lines, discount, biz.gst_inclusive);
+  let stampsEarned = 0, pointsEarned = 0;
+  if (visit && p.on && p.mode === "stamps" && gross >= p.minBill) stampsEarned = Math.max(1, Number(visit.stamps_added));
+  if (visit && p.on && p.mode === "points") pointsEarned = Math.floor((totals.total / 100) * p.per100);
+  return { lines, totals, pointsRedeemed, stampsEarned, pointsEarned };
+}
+
+/** What the POS needs to reopen a saved bill: its items (still on the menu keep their link) and the extra discount. */
+export async function billForEdit(biz: Biz, billId: number) {
+  const s = await loadSaved(biz, billId);
+  if (s.error || !s.bill) return { error: s.error };
+  const sql = requireSql();
+  const items = await sql`SELECT m.id AS item_id, bi.name, bi.price, bi.qty, bi.gst_rate FROM bill_items bi
+    LEFT JOIN menu_items m ON m.id = bi.item_id AND m.business_id = ${biz.id} WHERE bi.bill_id = ${billId} ORDER BY bi.id`;
+  const lines = items.map((i) => (i.item_id ? { id: Number(i.item_id), price: n(i.price), qty: n(i.qty) } : { name: String(i.name), price: n(i.price), qty: n(i.qty), gst_rate: n(i.gst_rate) }));
+  const base = await priceEdit(biz, s.bill, s.visit, lines, 0);
+  const extra = base.totals ? Math.max(0, Math.round((n(s.bill.discount) - base.totals.discount) * 100) / 100) : 0;
+  const b = s.bill;
+  return {
+    bill: { id: b.id, bill_no: Number(b.bill_no), customer_name: String(b.customer_name || ""), phone: String(b.phone || ""), table_name: String(b.table_name || ""),
+      payment_mode: String(b.payment_mode), coupon_code: String(b.coupon_code || ""), extra_discount: extra,
+      reward_redeemed: !!s.visit?.reward_redeemed, points_redeemed: Number(s.visit?.points_redeemed || 0) },
+    items: items.map((i) => ({ item_id: i.item_id ? Number(i.item_id) : null, name: String(i.name), price: n(i.price), qty: n(i.qty), gst_rate: n(i.gst_rate) })),
+  };
+}
+
+/** Preview ({preview:true}) or save new items/totals into a saved bill. */
+export async function updateBill(biz: Biz, billId: number, body: BillInput & { preview?: boolean }) {
+  const sql = requireSql();
+  const s = await loadSaved(biz, billId);
+  if (s.error || !s.bill) return { error: s.error };
+  const { bill, visit } = s;
+  const pr = await priceEdit(biz, bill, visit, body.items, Number(body.extra_discount) || 0);
+  if (pr.error || !pr.lines || !pr.totals) return { error: pr.error };
+  const { lines, totals } = pr;
+  const p = program(biz);
+  if (body.preview) {
+    const [c] = visit ? await sql`SELECT stamps, points, name FROM customers WHERE id = ${visit.customer_id}` : [];
+    return { totals, loyalty: { on: p.on, mode: p.mode, needed: p.needed, pointValue: p.pointValue,
+      customer: c ? String(c.name || "") : null, balance: c ? { stamps: Number(c.stamps), points: Number(c.points) } : null,
+      stampsEarned: pr.stampsEarned - Number(visit?.stamps_added || 0), pointsEarned: pr.pointsEarned - Number(visit?.points_earned || 0),
+      pointsRedeemed: pr.pointsRedeemed, redeemed: !!visit?.reward_redeemed } };
+  }
+  const mode = (MODES as readonly string[]).includes(String(body.payment_mode)) ? String(body.payment_mode) : String(bill.payment_mode);
+  const table = body.table_name === undefined ? String(bill.table_name || "") : String(body.table_name || "").trim().slice(0, 30);
+
+  // Stock: put back what the old bill took, then take what the new bill needs.
+  await sql`UPDATE menu_items m SET stock = m.stock + bi.qty FROM bill_items bi WHERE bi.bill_id = ${billId} AND bi.item_id = m.id AND m.stock IS NOT NULL`;
+  await sql`DELETE FROM bill_items WHERE bill_id = ${billId}`;
+  await sql`INSERT INTO bill_items (bill_id, item_id, name, price, qty, gst_rate)
+            SELECT ${billId}, x.item_id, x.name, x.price, x.qty, x.gst_rate
+            FROM jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) AS x(item_id bigint, name text, price numeric, qty numeric, gst_rate numeric)`;
+  for (const ln of lines) if (ln.item_id) await sql`UPDATE menu_items SET stock = greatest(stock - ${ln.qty}, 0) WHERE id = ${ln.item_id} AND stock IS NOT NULL`;
+  await sql`UPDATE bills SET table_name = ${table}, payment_mode = ${mode}, subtotal = ${totals.subtotal}, discount = ${totals.discount},
+            taxable = ${totals.taxable}, gst = ${totals.gst}, total = ${totals.total} WHERE id = ${billId}`;
+
+  let reward = "";
+  if (visit) {
+    const dS = pr.stampsEarned - Number(visit.stamps_added);
+    const dP = pr.pointsEarned - Number(visit.points_earned) - (pr.pointsRedeemed - Number(visit.points_redeemed));
+    const [c] = await sql`UPDATE customers SET stamps = greatest(stamps + ${dS}, 0), points = greatest(points + ${dP}, 0)
+      WHERE id = ${visit.customer_id} RETURNING stamps, points, name`;
+    await sql`UPDATE visits SET amount = ${Math.round(totals.total)}, discount = ${Math.round(totals.discount)}, stamps_added = ${pr.stampsEarned},
+      points_earned = ${pr.pointsEarned}, points_redeemed = ${pr.pointsRedeemed} WHERE id = ${visit.id}`;
+    if (c) reward = progressLine(p, String(c.name || bill.customer_name || "Customer"), { stamps: Number(c.stamps), points: Number(c.points) }).replace(/[.!]$/, "");
+  }
+  return { id: billId, bill_no: Number(bill.bill_no), totals: { subtotal: totals.subtotal, discount: totals.discount, taxable: totals.taxable, gst: totals.gst, total: totals.total }, reward };
 }
