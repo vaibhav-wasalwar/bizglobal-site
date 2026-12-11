@@ -11,7 +11,7 @@ type Biz = Parameters<typeof program>[0] & { id: number; gst_inclusive: boolean 
 export type BillInput = {
   items?: { id?: number; name?: string; price?: number; qty?: number; gst_rate?: number }[];
   payment_mode?: string; phone?: string; name?: string; table_name?: string;
-  coupon?: string; extra_discount?: number; redeem?: boolean; redeem_points?: number; order_id?: number;
+  coupon?: string; extra_discount?: number; redeem?: boolean; redeem_points?: number; order_id?: number; order_ids?: number[];
 };
 
 /** Resolves cart lines against the menu (GST rate always comes from the menu item). */
@@ -120,7 +120,8 @@ export async function saveBill(biz: Biz, userId: number, body: BillInput) {
   if (customerId) await sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, points_earned, points_redeemed, created_by, bill_id)
       VALUES (${biz.id}, ${customerId}, ${Math.round(totals.total)}, ${l.stampsEarned}, ${l.redeemed}, ${Math.round(totals.discount)}, ${code || null}, ${l.pointsEarned}, ${l.pointsRedeemed}, ${userId}, ${billId})`;
   if (customerId) { const cid = customerId; after(() => autoMessage(biz.id, cid, "thanks")); }
-  if (body.order_id) await sql`UPDATE orders SET status = 'billed', bill_id = ${billId} WHERE id = ${Number(body.order_id)} AND business_id = ${biz.id}`;
+  const orderIds = [...(Array.isArray(body.order_ids) ? body.order_ids : []), body.order_id].map(Number).filter((x) => x > 0).slice(0, 100);
+  if (orderIds.length) await sql`UPDATE orders SET status = 'billed', bill_id = ${billId} WHERE id = ANY(${orderIds}) AND business_id = ${biz.id} AND status <> 'billed'`;
   return { id: billId, bill_no: Number(bill!.bill_no), totals: { subtotal: totals.subtotal, discount: totals.discount, taxable: totals.taxable, gst: totals.gst, total: totals.total }, reward };
 }
 
