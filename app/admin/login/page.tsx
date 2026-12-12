@@ -12,7 +12,7 @@ export default async function AdminLogin({ searchParams }: { searchParams: Promi
   if (await verifySession((await cookies()).get(COOKIE)?.value)) redirect("/admin");
   return (
     <AuthShell>
-      <h1>Super admin</h1>
+      <h1>Super admin login</h1>
       <p className="muted">This panel is separate from customer, business and team logins.</p>
       <AdminLoginForm next={next} />
     </AuthShell>

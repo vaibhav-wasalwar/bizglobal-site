@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import OtpLogin from "./OtpLogin";
+import PasswordField from "./PasswordField";
 import { useApi } from "./useApi";
 import { brand } from "@/lib/content";
 
 type Tab = "business" | "customer" | "team";
 
-function PasswordLogin({ kind }: { kind: "business" | "team" }) {
+function PasswordLogin({ kind, forgot }: { kind: "business" | "team"; forgot?: React.ReactNode }) {
   const api = useApi();
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -17,10 +18,11 @@ function PasswordLogin({ kind }: { kind: "business" | "team" }) {
   }
   return (
     <form className="form" onSubmit={onSubmit}>
-      <label>Email<input name="email" type="email" autoComplete="username" required /></label>
-      <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+      <label><span>Email <i className="req">*</i></span><input name="email" type="email" autoComplete="username" required /></label>
+      <label><span>Password <i className="req">*</i></span><PasswordField /></label>
+      {forgot}
       {api.error && <div className="msg err">{api.error}</div>}
-      <button className="btn btn-primary auth-btn" disabled={api.busy}>{api.busy ? "Signing in…" : "Sign in"}</button>
+      <button className="btn btn-primary auth-btn" disabled={api.busy}>{api.busy ? "Logging in…" : "Login"}</button>
     </form>
   );
 }
@@ -29,12 +31,11 @@ function StaffPanel({ kind }: { kind: "business" | "team" }) {
   const [otp, setOtp] = useState(false);
   return (
     <>
-      {otp ? <OtpLogin kind={kind} /> : <PasswordLogin kind={kind} />}
+      {otp ? <OtpLogin kind={kind} /> : <PasswordLogin kind={kind} forgot={<Link href={`/forgot?kind=${kind}`} className="auth-forgot">Forgot your password?</Link>} />}
       <div className="form" style={{ marginTop: 12 }}>
         <button type="button" className="btn auth-alt" onClick={() => setOtp(!otp)}>
-          {otp ? "Sign in with email and password instead" : "Sign in with a WhatsApp code instead"}
+          {otp ? "Login with email and password instead" : "Login with a WhatsApp code instead"}
         </button>
-        <Link href={`/forgot?kind=${kind}`} className="auth-link">Forgot password?</Link>
       </div>
     </>
   );

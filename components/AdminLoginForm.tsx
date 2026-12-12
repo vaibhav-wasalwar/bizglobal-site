@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import PasswordField from "./PasswordField";
 
 export default function AdminLoginForm({ next }: { next: string }) {
   const [busy, setBusy] = useState(false);
@@ -26,11 +27,11 @@ export default function AdminLoginForm({ next }: { next: string }) {
 
   return (
     <form className="form" onSubmit={onSubmit}>
-      <label>Username<input name="username" autoComplete="username" required defaultValue="admin" /></label>
-      <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+      <label><span>Username <i className="req">*</i></span><input name="username" autoComplete="username" required defaultValue="admin" /></label>
+      <label><span>Password <i className="req">*</i></span><PasswordField /></label>
       {error && <div className="msg err">{error}</div>}
       <button className="btn btn-primary auth-btn" disabled={busy}>
-        {busy ? "Signing in…" : "Sign in"}
+        {busy ? "Logging in…" : "Login"}
       </button>
     </form>
   );
