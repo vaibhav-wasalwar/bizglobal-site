@@ -1,6 +1,6 @@
 import { requireSql } from "@/lib/db";
 
-export const CATS = [["", "All actions"], ["security", "Logins & security"], ["team", "Team & roles"], ["login_as", "Log in as business"], ["modules", "Module switches"], ["payments", "Payments"]] as const;
+export const CATS = [["", "All actions"], ["security", "Logins & security"], ["team", "Team & roles"], ["leads", "Leads"], ["login_as", "Log in as business"], ["modules", "Module switches"], ["payments", "Payments"]] as const;
 export type AuditFilter = { cat: string; who: string; days: string };
 
 export function readFilter(sp: Record<string, string | undefined>): AuditFilter {

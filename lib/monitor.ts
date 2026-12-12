@@ -149,8 +149,8 @@ export async function platformSummary() {
                (SELECT count(*) FROM bills, t WHERE status = 'paid' AND created_at > now() - interval '2 days' AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = t.today)::int AS bills_today,
                (SELECT coalesce(sum(total), 0) FROM bills, t WHERE status = 'paid' AND created_at > now() - interval '2 days' AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = t.today)::float AS revenue_today,
                (SELECT count(*) FROM customers)::int AS customers,
-               (SELECT count(*) FROM leads WHERE created_at > now() - interval '30 days')::int AS leads,
-               (SELECT count(*) FROM demo_requests WHERE status = 'new')::int AS demos`,
+               (SELECT count(*) FROM leads WHERE stage IN ('new', 'contacted', 'demo', 'proposal'))::int AS leads,
+               (SELECT count(*) FROM leads WHERE stage = 'new' AND assigned_to IS NULL)::int AS demos`,
     sql`WITH t AS (SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today)
         SELECT d::date AS day, to_char(d, 'DD Mon') AS label,
                coalesce((SELECT count(*) FROM bills WHERE status = 'paid' AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = d::date), 0)::int AS bills,

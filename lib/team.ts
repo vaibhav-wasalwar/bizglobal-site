@@ -99,7 +99,7 @@ export async function requirePerm(key: PermKey, mode: "view" | "edit" = "view") 
 }
 
 // ── Audit log ────────────────────────────────────────────
-export type AuditCategory = "security" | "team" | "modules" | "payments" | "login_as" | "other";
+export type AuditCategory = "security" | "team" | "leads" | "modules" | "payments" | "login_as" | "other";
 
 export async function clientIp() {
   const h = await headers();

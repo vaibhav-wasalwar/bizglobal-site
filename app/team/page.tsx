@@ -126,8 +126,8 @@ export default async function TeamHome({ searchParams }: { searchParams: Promise
       <div className="stat-grid">
         <div className="app-card stat"><div className="k">Customers across businesses</div><div className="v">{Number(t.customers).toLocaleString("en-IN")}</div></div>
         <div className="app-card stat"><div className="k">Healthy businesses</div><div className="v">{count.healthy}</div><div className="s">{count.new} new this week</div></div>
-        <div className="app-card stat"><div className="k">Call-back requests · 30 days</div><div className="v">{t.leads}</div></div>
-        <div className="app-card stat"><div className="k">New demo bookings</div><div className="v">{t.demos}</div></div>
+        <Link href="/team/leads" className="app-card stat"><div className="k">Open leads</div><div className="v">{t.leads}</div><div className="s">across the team</div></Link>
+        <Link href="/team/leads?who=none" className="app-card stat"><div className="k">New leads, not assigned</div><div className="v">{t.demos}</div><div className="s">website & demo bookings</div></Link>
       </div>
     </>
   );

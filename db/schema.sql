@@ -540,3 +540,40 @@ CREATE TABLE IF NOT EXISTS business_modules (
   updated_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (business_id, module)
 );
+
+-- ===== BizGlobal team panel · module 4: leads =====
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'new';   -- new / contacted / demo / proposal / won / lost
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS city text NOT NULL DEFAULT '';
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS assigned_to bigint REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS next_follow_up timestamptz;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS plan_id integer REFERENCES plans(id) ON DELETE SET NULL;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS value integer NOT NULL DEFAULT 0;     -- expected ₹ per month
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS lost_reason text NOT NULL DEFAULT '';
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS business_id bigint REFERENCES businesses(id) ON DELETE SET NULL;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS demo_id bigint REFERENCES demo_requests(id) ON DELETE SET NULL;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE demo_requests ADD COLUMN IF NOT EXISTS lead_id bigint REFERENCES leads(id) ON DELETE SET NULL;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS lead_id bigint REFERENCES leads(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS leads_stage_idx ON leads (stage, next_follow_up);
+CREATE INDEX IF NOT EXISTS leads_assigned_idx ON leads (assigned_to, stage);
+CREATE TABLE IF NOT EXISTS lead_activities (
+  id         bigserial PRIMARY KEY,
+  lead_id    bigint NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+  actor_id   bigint REFERENCES users(id) ON DELETE SET NULL,
+  actor_name text NOT NULL DEFAULT '',
+  kind       text NOT NULL DEFAULT 'note',   -- note / call / whatsapp / meeting / stage / assign / system
+  body       text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS lead_activities_lead_idx ON lead_activities (lead_id, created_at DESC);
+-- Every demo booking is also a lead (one-time catch-up for bookings made before module 4).
+WITH ins AS (
+  INSERT INTO leads (name, phone, business, city, source, stage, demo_id, next_follow_up, message, created_at)
+  SELECT d.name, d.whatsapp, d.business_name, d.city, 'demo', 'demo', d.id, d.preferred_date::timestamp AT TIME ZONE 'Asia/Kolkata',
+         'Demo: ' || d.product || ' · ' || d.format || ' · ' || d.preferred_date || ' ' || d.preferred_time, d.created_at
+  FROM demo_requests d
+  WHERE d.lead_id IS NULL AND NOT EXISTS (SELECT 1 FROM leads l WHERE l.demo_id = d.id)
+  RETURNING id, demo_id
+)
+UPDATE demo_requests d SET lead_id = ins.id FROM ins WHERE d.id = ins.demo_id;

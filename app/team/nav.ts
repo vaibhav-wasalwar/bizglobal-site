@@ -8,7 +8,7 @@ export const TEAM_NAV: { title: string; items: TeamNavItem[] }[] = [
     { href: "/team/monitoring", label: "Data monitoring", icon: "activity", perm: "dashboard" },
   ] },
   { title: "SELL", items: [
-    { href: "/team/leads", label: "Leads", icon: "target", perm: "leads", soon: true },
+    { href: "/team/leads", label: "Leads", icon: "target", perm: "leads" },
     { href: "/team/calendar", label: "Demos & follow-ups", icon: "calendar", perm: "followups", soon: true },
   ] },
   { title: "CLIENTS", items: [
