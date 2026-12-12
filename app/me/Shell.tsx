@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import BrandLogo from "@/components/BrandLogo";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { brand } from "@/lib/content";
@@ -20,8 +21,7 @@ export default function MeShell({ name, phone, children }: { name: string; phone
     <div className={`app-shell me-shell${open ? " open" : ""}`}>
       <aside className="app-side">
         <Link href="/me" className="brand" onClick={() => setOpen(false)}>
-          <span className="logo-mark">{brand.name.charAt(0)}</span>
-          <span><b>{brand.name}</b><small>My rewards</small></span>
+          <span className="brand-stack"><BrandLogo tone="auto" height={26} /><small>My rewards</small></span>
         </Link>
         <nav style={{ marginTop: 8 }}>
           {NAV.map((i) => (

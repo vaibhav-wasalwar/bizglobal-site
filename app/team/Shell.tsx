@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import BrandLogo from "@/components/BrandLogo";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { NavIcon } from "../app/icons";
@@ -17,8 +18,7 @@ export default function TeamShell({ name, roleLabel, viaAdmin, allowed, children
     <div className={`app-shell${open ? " open" : ""}`}>
       <aside className="app-side">
         <Link href="/team" className="brand" onClick={() => setOpen(false)}>
-          <span className="logo-mark">{brand.name.charAt(0)}</span>
-          <span><b>{brand.name}</b><small>Team workspace</small></span>
+          <span className="brand-stack"><BrandLogo tone="auto" height={26} /><small>Team workspace</small></span>
         </Link>
         {TEAM_NAV.map((g) => {
           const items = g.items.filter((i) => allowed.includes(i.perm));

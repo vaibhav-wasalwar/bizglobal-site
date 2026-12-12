@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import BrandLogo from "@/components/BrandLogo";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { NAV } from "./nav";
@@ -16,8 +17,7 @@ export default function Shell({ bizName, newOrders = 0, off = [], children }: { 
     <div className={`app-shell${open ? " open" : ""}`}>
       <aside className="app-side">
         <Link href="/app" className="brand" onClick={() => setOpen(false)}>
-          <span className="logo-mark">{brand.name.charAt(0)}</span>
-          <span><b>{brand.name}</b><small>{bizName}</small></span>
+          <span className="brand-stack"><BrandLogo tone="auto" height={26} /><small>{bizName}</small></span>
         </Link>
         {NAV.map((g) => ({ ...g, items: g.items.filter((i) => shown(i.href)) })).filter((g) => g.items.length).map((g) => (
           <div key={g.title}>

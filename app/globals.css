@@ -865,3 +865,11 @@ html[data-theme="light"]:has(.app-shell), html[data-theme="light"] .app-shell, h
 .lead-timeline li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; font-size: 14.5px; }
 .lead-timeline .ic { width: 28px; height: 28px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--bd); display: grid; place-items: center; font-size: 13px; }
 .lead-meta > span { white-space: nowrap; }
+
+/* ── Brand logo image ── */
+.brand-logo { display: block; max-width: 100%; }
+.bl-on-light { display: none; }
+html[data-theme="light"] .bl-on-light { display: block; }
+html[data-theme="light"] .bl-on-dark { display: none; }
+.app-side .brand-stack { display: grid; gap: 6px; }
+.app-side .brand-stack .brand-logo { height: 26px; }

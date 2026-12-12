@@ -9,7 +9,7 @@ export default function Footer() {
       <div className="wrap">
         <div className="f-grid">
           <div>
-            <Logo />
+            <Logo tone="light" />
             <p style={{ marginTop: 16 }}>{brand.footerBlurb}</p>
           </div>
           <div>
