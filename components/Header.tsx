@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import ProductIcon from "@/components/ProductIcon";
 import { useState } from "react";
 import Logo from "./Logo";
 import { brand, money, products } from "@/lib/content";
@@ -19,7 +20,7 @@ export default function Header() {
             <div className="dd-panel">
               {products.map((p) => (
                 <Link key={p.slug} href={`/${p.slug}`} className="dd-item" onClick={close}>
-                  <span className="ico" style={{ background: p.accent }}>{p.icon}</span>
+                  <ProductIcon p={p} />
                   <span>
                     <b>{p.name}</b>
                     <span>From {money(p.priceFrom)}/month</span>

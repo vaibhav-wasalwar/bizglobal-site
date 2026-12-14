@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ProductIcon from "@/components/ProductIcon";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { industries, money, products } from "@/lib/content";
@@ -26,7 +27,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
         <div className="pick-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", marginTop: 32 }}>
           {products.map((p) => (
             <Link key={p.slug} href={`/${p.slug}`} className="pick" style={{ background: p.tint, color: p.accent }}>
-              <span className="ico" style={{ background: p.accent }}>{p.icon}</span>
+              <ProductIcon p={p} size={48} />
               <h3>{p.name}</h3>
               <p>{p.short}</p>
               <div className="from">From <b>{money(p.priceFrom)}/month</b></div>

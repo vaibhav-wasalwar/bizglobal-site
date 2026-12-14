@@ -29,7 +29,8 @@ export type Product = {
   short: string;
   priceFrom: number;
   priceNote?: string;
-  icon: string;
+  icon: string; // text fallback when there's no logo image
+  logo?: string; // product logo image in /public/icons
   tint: string; // card background
   accent: string; // icon background
   headline: string;
@@ -40,6 +41,7 @@ export type Product = {
 export const products: Product[] = [
   {
     slug: "reviews",
+    logo: "/icons/reviews.png",
     name: "Review & Feedback",
     short: "Happy guests leave a Google review. Unhappy ones tell you privately first.",
     priceFrom: 299,
@@ -60,6 +62,7 @@ export const products: Product[] = [
   },
   {
     slug: "loyalty-card",
+    logo: "/icons/loyalty-card.png",
     name: "Loyalty Card",
     short: "A digital stamp card that lives on the customer's phone and never gets lost.",
     priceFrom: 199,
@@ -80,6 +83,7 @@ export const products: Product[] = [
   },
   {
     slug: "staff-attendance",
+    logo: "/icons/staff-attendance.png",
     name: "Staff Attendance & Salary",
     short: "Staff check in with a PIN. Salaries are worked out for you.",
     priceFrom: 299,
@@ -100,6 +104,7 @@ export const products: Product[] = [
   },
   {
     slug: "qr-menu",
+    logo: "/icons/qr-menu.png",
     name: "QR Menu",
     short: "Guests scan, order and you see it on the kitchen screen.",
     priceFrom: 249,

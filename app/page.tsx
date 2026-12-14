@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ProductIcon from "@/components/ProductIcon";
 import Plans from "@/components/Plans";
 import Faq from "@/components/Faq";
 import LeadForm from "@/components/LeadForm";
@@ -38,7 +39,7 @@ export default async function Home() {
             <div className="pick-grid">
               {products.map((p) => (
                 <Link key={p.slug} href={`/${p.slug}`} className="pick" style={{ background: p.tint, color: p.accent }}>
-                  <span className="ico" style={{ background: p.accent }}>{p.icon}</span>
+                  <ProductIcon p={p} size={48} />
                   <h3>{p.name}</h3>
                   <p>{p.short}</p>
                   <div className="from">From <b>{money(p.priceFrom)}/month</b></div>
