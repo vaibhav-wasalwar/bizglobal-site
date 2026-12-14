@@ -38,6 +38,7 @@ section { padding: 88px 0; }
 .btn-ghost { background: #fff; border-color: var(--line); color: var(--ink); }
 .btn-ghost:hover { border-color: var(--ink); }
 .btn-green { background: var(--green); color: #fff; }
+.wa-ico { display: block; flex: none; }
 .btn-dark { background: var(--ink); color: #fff; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 12px; }
 .link { color: var(--blue); font-weight: 700; }
