@@ -16,10 +16,18 @@ export default function AuthShell({ children, wide }: { children: React.ReactNod
           <p className="auth-powered">Powered by <b>{brand.name}</b> · Reviews, loyalty, billing &amp; daily business tools.</p>
         </div>
         <div>
-          <div className={`auth-card${wide ? " wide" : ""}`}>{children}</div>
+          <div className={`auth-card${wide ? " wide" : ""}`}>
+            <Link href="/" className="auth-back-btn" aria-label={`Back to ${brand.name} website`} title="Back to website">
+              <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true">
+                <rect width="24" height="24" rx="7" fill="#0b0c0f" />
+                <path d="M13.6 7.6 9.2 12l4.4 4.4" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </Link>
+            {children}
+          </div>
         </div>
       </div>
-      <p className="auth-foot">{brand.name} Workspace · Secure sign-in for businesses, customers &amp; team. <Link href="/">← Back to site</Link></p>
+      <p className="auth-foot">{brand.name} Workspace · Secure sign-in for businesses, customers &amp; team.</p>
     </div>
   );
 }
