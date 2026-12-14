@@ -1,10 +1,11 @@
 "use client";
-import Link from "next/link";
 import { useState } from "react";
 import { money, type Addon, type Plan } from "@/lib/content";
+import SignupModal from "./SignupModal";
 
 export default function Plans({ plans, addons }: { plans: Plan[]; addons: Addon[] }) {
   const [yearly, setYearly] = useState(false);
+  const [picked, setPicked] = useState<Plan | null>(null);
   return (
     <>
       <div className="toggle" role="group" aria-label="Billing period">
@@ -32,11 +33,12 @@ export default function Plans({ plans, addons }: { plans: Plan[]; addons: Addon[
               )}
               <div className="chips">{p.includes.map((i) => <span key={i} className="chip">{i}</span>)}</div>
               <ul className="ticks">{p.features.map((f) => <li key={f}>{f}</li>)}</ul>
-              <Link href={`/demo?plan=${p.slug}`} className={`btn ${p.popular ? "btn-primary" : "btn-dark"}`}>Get {p.name}</Link>
+              <button type="button" onClick={() => setPicked(p)} className={`btn ${p.popular ? "btn-primary" : "btn-dark"}`}>Get {p.name}</button>
             </div>
           );
         })}
       </div>
+      {picked && <SignupModal plan={picked} startYearly={yearly} onClose={() => setPicked(null)} />}
       {addons.length > 0 && (
         <div className="addons">
           <h3>Add anything to your plan</h3>

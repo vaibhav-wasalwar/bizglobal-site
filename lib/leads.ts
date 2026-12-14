@@ -12,7 +12,7 @@ export const stageLabel = (s: string) => STAGES.find((x) => x.key === s)?.label 
 export const stageTone = (s: string) => STAGES.find((x) => x.key === s)?.tone ?? "n";
 export const OPEN_STAGES: Stage[] = ["new", "contacted", "demo", "proposal"];
 
-export const SOURCES = [["website", "Website call-back"], ["demo", "Demo booking"], ["referral", "Referral"], ["walk_in", "Field visit"], ["call", "Phone call"], ["social", "Instagram / Facebook"], ["other", "Other"]] as const;
+export const SOURCES = [["website", "Website call-back"], ["signup", "Website signup"], ["demo", "Demo booking"], ["referral", "Referral"], ["walk_in", "Field visit"], ["call", "Phone call"], ["social", "Instagram / Facebook"], ["other", "Other"]] as const;
 export const sourceLabel = (s: string) => SOURCES.find((x) => x[0] === s)?.[1] ?? s;
 
 export const ACTIVITY_KINDS = [["note", "Note"], ["call", "Call"], ["whatsapp", "WhatsApp"], ["meeting", "Meeting / demo"]] as const;
