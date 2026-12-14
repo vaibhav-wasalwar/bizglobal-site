@@ -20,3 +20,8 @@ export function complaintWaLink(phone: string, bizName: string, rating: number, 
   ].filter(Boolean);
   return `https://wa.me/${phone.replace(/\D/g, "")}?text=${encodeURIComponent(lines.join("\n"))}`;
 }
+
+/** wa.me link to the business with a ready-made message (e.g. the AI-written feedback). */
+export function waMessageLink(phone: string, text: string) {
+  return `https://wa.me/${phone.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
+}
