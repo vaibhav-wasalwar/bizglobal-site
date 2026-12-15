@@ -1,12 +1,12 @@
 -- Starter plans and add-ons. Edit prices here (or directly in the Neon console).
 INSERT INTO plans (slug, name, tagline, price_monthly, price_yearly, bought_separately, popular, includes, features, sort) VALUES
-('basic', 'Basic', 'Reviews and loyalty, in one place', 499, 4990, 597, false,
+('basic', 'Basic', 'Reviews and loyalty, in one place', 699, 6990, 597, false,
   ARRAY['Review & Feedback','Loyalty Card'],
   ARRAY['Review QR and private feedback inbox','Digital stamp card, rewards and coupons','Daily alerts: birthdays and lost regulars','Customer list with visits and spend','Team logins with permissions'], 1),
-('growth', 'Growth', 'Run the shop and bring customers back', 899, 8990, 1045, true,
+('growth', 'Growth', 'Run the shop and bring customers back', 1499, 14990, 1045, true,
   ARRAY['Review & Feedback','Loyalty Card','Staff Attendance'],
   ARRAY['Everything in Basic','Staff attendance and salary slips','Google profile keyword helper','Monthly growth report'], 2),
-('pro', 'Pro', 'Every tool, for busy and multi-branch businesses', 1699, 16990, 1842, false,
+('pro', 'Pro', 'Every tool, for busy and multi-branch businesses', 4999, 49990, 1842, false,
   ARRAY['Review & Feedback','Loyalty Card','Staff Attendance','QR Menu'],
   ARRAY['Everything in Growth','QR menu and table orders (up to 6 tables)','WhatsApp broadcasts','Accounts and GST reports','Up to 3 locations','Priority support'], 3)
 ON CONFLICT (slug) DO NOTHING;

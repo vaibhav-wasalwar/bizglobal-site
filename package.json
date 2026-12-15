@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "db:setup": "node scripts/db-setup.mjs"
+    "db:setup": "node scripts/db-setup.mjs",
+    "db:prices": "node scripts/update-plan-prices.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

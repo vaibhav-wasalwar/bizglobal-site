@@ -207,19 +207,19 @@ export type Addon = {
 export const FALLBACK_PLANS: Plan[] = [
   {
     slug: "basic", name: "Basic", tagline: "Reviews and loyalty, in one place",
-    price_monthly: 499, price_yearly: 4990, bought_separately: 597, popular: false,
+    price_monthly: 699, price_yearly: 6990, bought_separately: 597, popular: false,
     includes: ["Review & Feedback", "Loyalty Card"],
     features: ["Review QR and private feedback inbox", "Digital stamp card, rewards and coupons", "Daily alerts: birthdays and lost regulars", "Customer list with visits and spend", "Team logins with permissions"],
   },
   {
     slug: "growth", name: "Growth", tagline: "Run the shop and bring customers back",
-    price_monthly: 899, price_yearly: 8990, bought_separately: 1045, popular: true,
+    price_monthly: 1499, price_yearly: 14990, bought_separately: 1045, popular: true,
     includes: ["Review & Feedback", "Loyalty Card", "Staff Attendance"],
     features: ["Everything in Basic", "Staff attendance and salary slips", "Google profile keyword helper", "Monthly growth report"],
   },
   {
     slug: "pro", name: "Pro", tagline: "Every tool, for busy and multi-branch businesses",
-    price_monthly: 1699, price_yearly: 16990, bought_separately: 1842, popular: false,
+    price_monthly: 4999, price_yearly: 49990, bought_separately: 1842, popular: false,
     includes: ["Review & Feedback", "Loyalty Card", "Staff Attendance", "QR Menu"],
     features: ["Everything in Growth", "QR menu and table orders (up to 6 tables)", "WhatsApp broadcasts", "Accounts and GST reports", "Up to 3 locations", "Priority support"],
   },
