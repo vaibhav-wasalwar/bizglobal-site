@@ -44,7 +44,7 @@ export const products: Product[] = [
     logo: "/icons/reviews.png",
     name: "Review & Feedback",
     short: "Happy guests leave a Google review. Unhappy ones tell you privately first.",
-    priceFrom: 299,
+    priceFrom: 499,
     icon: "★",
     tint: "#fff5dc",
     accent: "#f2b233",
@@ -65,7 +65,7 @@ export const products: Product[] = [
     logo: "/icons/loyalty-card.png",
     name: "Loyalty Card",
     short: "A digital stamp card that lives on the customer's phone and never gets lost.",
-    priceFrom: 199,
+    priceFrom: 399,
     icon: "▣",
     tint: "#fde8e9",
     accent: "#e5484d",
@@ -86,7 +86,7 @@ export const products: Product[] = [
     logo: "/icons/staff-attendance.png",
     name: "Staff Attendance & Salary",
     short: "Staff check in with a PIN. Salaries are worked out for you.",
-    priceFrom: 299,
+    priceFrom: 499,
     icon: "◷",
     tint: "#eaf6e1",
     accent: "#3e9b4f",
@@ -107,7 +107,7 @@ export const products: Product[] = [
     logo: "/icons/qr-menu.png",
     name: "QR Menu",
     short: "Guests scan, order and you see it on the kitchen screen.",
-    priceFrom: 249,
+    priceFrom: 499,
     priceNote: "up to 6 tables",
     icon: "▦",
     tint: "#e3f2fc",
@@ -207,31 +207,31 @@ export type Addon = {
 export const FALLBACK_PLANS: Plan[] = [
   {
     slug: "basic", name: "Basic", tagline: "Reviews and loyalty, in one place",
-    price_monthly: 699, price_yearly: 6990, bought_separately: 597, popular: false,
+    price_monthly: 699, price_yearly: 6990, bought_separately: 997, popular: false,
     includes: ["Review & Feedback", "Loyalty Card"],
     features: ["Review QR and private feedback inbox", "Digital stamp card, rewards and coupons", "Daily alerts: birthdays and lost regulars", "Customer list with visits and spend", "Team logins with permissions"],
   },
   {
     slug: "growth", name: "Growth", tagline: "Run the shop and bring customers back",
-    price_monthly: 1499, price_yearly: 14990, bought_separately: 1045, popular: true,
+    price_monthly: 1499, price_yearly: 14990, bought_separately: 1645, popular: true,
     includes: ["Review & Feedback", "Loyalty Card", "Staff Attendance"],
     features: ["Everything in Basic", "Staff attendance and salary slips", "Google profile keyword helper", "Monthly growth report"],
   },
   {
     slug: "pro", name: "Pro", tagline: "Every tool, for busy and multi-branch businesses",
-    price_monthly: 4999, price_yearly: 49990, bought_separately: 1842, popular: false,
+    price_monthly: 4999, price_yearly: 49990, bought_separately: 2692, popular: false,
     includes: ["Review & Feedback", "Loyalty Card", "Staff Attendance", "QR Menu"],
     features: ["Everything in Growth", "QR menu and table orders (up to 6 tables)", "WhatsApp broadcasts", "Accounts and GST reports", "Up to 3 locations", "Priority support"],
   },
 ];
 
 export const FALLBACK_ADDONS: Addon[] = [
-  { slug: "reviews", icon: "⭐", name: "Review & Feedback", description: "Review QR, feedback page and private inbox", price_monthly: 299 },
-  { slug: "loyalty", icon: "🎁", name: "Loyalty Card & coupons", description: "Stamp card, rewards and coupon codes", price_monthly: 199 },
+  { slug: "reviews", icon: "⭐", name: "Review & Feedback", description: "Review QR, feedback page and private inbox", price_monthly: 499 },
+  { slug: "loyalty", icon: "🎁", name: "Loyalty Card & coupons", description: "Stamp card, rewards and coupon codes", price_monthly: 399 },
   { slug: "alerts", icon: "💬", name: "Daily alerts & win-back lists", description: "Birthdays, lapsed regulars and offers ending, every morning", price_monthly: 99 },
   { slug: "broadcast", icon: "📣", name: "WhatsApp broadcasts", description: "Message a customer group in one click", price_monthly: 299 },
   { slug: "seo", icon: "🔎", name: "Keywords & SEO helper", description: "Google profile description, posts and FAQs written for you", price_monthly: 149 },
-  { slug: "staff", icon: "🕘", name: "Staff Attendance & Salary", description: "PIN check-in, leave, advances and salary slips", price_monthly: 299 },
+  { slug: "staff", icon: "🕘", name: "Staff Attendance & Salary", description: "PIN check-in, leave, advances and salary slips", price_monthly: 499 },
 ];
 
 export const money = (n: number) => `${brand.currency}${n.toLocaleString("en-IN")}`;

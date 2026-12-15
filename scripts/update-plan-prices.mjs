@@ -16,7 +16,9 @@ if (!process.env.DATABASE_URL) {
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 await pool.query(readFileSync("db/update-plan-prices.sql", "utf8"));
-const { rows } = await pool.query("SELECT slug, name, price_monthly, price_yearly FROM plans ORDER BY sort, id");
+const { rows } = await pool.query("SELECT slug, name, price_monthly, price_yearly, bought_separately FROM plans ORDER BY sort, id");
 console.table(rows);
+const addons = await pool.query("SELECT slug, price_monthly FROM addons ORDER BY sort, id");
+console.table(addons.rows);
 await pool.end();
-console.log("Plan prices updated.");
+console.log("Plan and add-on prices updated.");
