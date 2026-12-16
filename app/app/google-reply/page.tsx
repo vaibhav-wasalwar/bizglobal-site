@@ -5,7 +5,8 @@ import Modal from "@/components/Modal";
 import { ConfirmButton } from "../qr-menu/ui";
 import { requireSql } from "@/lib/db";
 import { bizId, requireBusiness, fmtDate } from "@/lib/biz";
-import { gbpConfigured, listLocations, type Loc } from "@/lib/gbp";
+import { ensureReplyColumns, gbpConfigured, listLocations, type Loc } from "@/lib/gbp";
+import { aiConfigured } from "@/lib/reply-ai";
 import { addReview, chooseLocation, deleteReview, disconnectGoogle, postToGoogle, saveReply, saveReplySettings, suggest, syncNow } from "./actions";
 
 export const metadata = { title: "Google auto-reply" };
@@ -26,10 +27,10 @@ const NOTES: Record<string, [string, string]> = {
   badloc: ["err", "That location isn't on your Google account."], empty: ["err", "Write a reply first."],
 };
 const pill = (n: number) => (n >= 4 ? "g" : n === 3 ? "" : "r");
-const SOURCE: Record<string, string> = { auto: "auto-reply", manual: "your reply", google: "replied on Google" };
+const SOURCE: Record<string, string> = { auto: "auto-reply", manual: "your reply", google: "replied on Google", draft: "AI draft · check it, then post" };
 
 export default async function GoogleReply({ searchParams }: { searchParams: Promise<SP> }) {
-  const [id, sp] = await Promise.all([bizId(), searchParams]);
+  const [id, sp] = await Promise.all([bizId(), searchParams, ensureReplyColumns()]);
   const sql = requireSql();
   const [{ me, biz }, [s], reviews] = (await Promise.all([
     requireBusiness(),
@@ -46,15 +47,16 @@ export default async function GoogleReply({ searchParams }: { searchParams: Prom
   if (picking) {
     try { locs = await listLocations(String(s.refresh_token)); } catch (e) { locErr = (e as Error).message; }
   }
-  const waiting = reviews.filter((r) => !r.reply).length;
+  const needs = (r: R) => !r.reply || (!!r.review_id && !r.posted); // no reply yet, or a draft not on Google yet
+  const waiting = reviews.filter(needs).length;
   const avg = reviews.length ? reviews.reduce((a, r) => a + Number(r.rating), 0) / reviews.length : 0;
   const replied = reviews.length ? Math.round(((reviews.length - waiting) / reviews.length) * 100) : 0;
-  const shown = sp.show === "waiting" ? reviews.filter((r) => !r.reply) : sp.show === "low" ? reviews.filter((r) => Number(r.rating) <= 3) : reviews;
+  const shown = sp.show === "waiting" ? reviews.filter(needs) : sp.show === "low" ? reviews.filter((r) => Number(r.rating) <= 3) : reviews;
   const note = sp.g === "synced" ? ["ok", `Synced ${sp.n || 0} reviews from Google${Number(sp.r) ? `, ${sp.r} auto-replies posted` : ""}.`] : NOTES[sp.g || ""];
 
   return (
     <>
-      <div className="app-top"><div><h1>Google auto-reply</h1><p className="muted" style={{ margin: 0 }}>Reply to every Google review quickly. Happy reviews can get an automatic thank-you; low ratings wait for you.</p></div>
+      <div className="app-top"><div><h1>Google auto-reply</h1><p className="muted" style={{ margin: 0 }}>Every new Google review gets a reply that fits its stars, written by AI. Replies to 1–2★ reviews wait for your OK.</p></div>
         {biz.google_review_url && <a className="app-btn" href={biz.google_review_url} target="_blank" rel="noopener">Open your Google reviews</a>}</div>
       {note && <div className={`msg ${note[0]}`} style={{ marginBottom: 14 }}>{note[1]}</div>}
 
@@ -107,7 +109,8 @@ export default async function GoogleReply({ searchParams }: { searchParams: Prom
                   {r.review_id && located ? <button className="app-btn sm pri" formAction={postToGoogle}>{r.posted ? "Update on Google" : "Post reply on Google"}</button> : <button className="app-btn sm">Save reply</button>}
                   <button className="app-btn sm" formAction={suggest}>✨ Suggest</button>
                   {r.reply && !(r.review_id && located) ? <CopyButton text={String(r.reply)} label="Copy reply" /> : null}
-                  {r.reply_source ? <span className="muted" style={{ fontSize: 12.5 }}>{SOURCE[String(r.reply_source)] || ""}{r.posted ? " · on Google ✓" : ""}</span> : null}
+                  {r.reply_source === "draft" ? <span className="badge" style={{ fontSize: 12 }}>{SOURCE.draft}</span>
+                    : r.reply_source ? <span className="muted" style={{ fontSize: 12.5 }}>{SOURCE[String(r.reply_source)] || ""}{r.posted ? " · on Google ✓" : ""}</span> : null}
                 </div>
               </form>
             </li>
@@ -116,6 +119,29 @@ export default async function GoogleReply({ searchParams }: { searchParams: Prom
         </div>
         <div style={{ display: "grid", gap: 18, alignContent: "start" }}>
           <div className="app-card">
+            <h2>Auto-reply settings</h2>
+            <ActionForm action={saveReplySettings} submit="Save" resetOnSuccess={false}>
+              <label className="check"><input type="checkbox" name="auto_reply" defaultChecked={!!s.auto_reply} /> Reply automatically{located ? " (new Google reviews, checked on every sync and by the scheduled job)" : " (as soon as a review is added)"}</label>
+              <div style={{ display: "grid", gap: 6 }}>
+                <b style={{ fontSize: 14 }}>Who writes the replies?</b>
+                <label className="check"><input type="radio" name="reply_style" value="ai" defaultChecked={s.reply_style !== "template"} /> ✨ AI writes a fresh reply for each review, matching the stars and what they wrote</label>
+                <label className="check"><input type="radio" name="reply_style" value="template" defaultChecked={s.reply_style === "template"} /> My fixed templates below</label>
+              </div>
+              <label className="check"><input type="checkbox" name="auto_low" defaultChecked={!!s.auto_low} /> Also post replies to 1–2★ reviews by themselves (off: a draft waits for you to check and post)</label>
+              {!aiConfigured() && <p className="muted" style={{ margin: 0, fontSize: 13 }}>AI is off on the server (no GEMINI_API_KEY), so ready-made polite replies are used.</p>}
+              <details>
+                <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>My templates</summary>
+                <p className="muted" style={{ fontSize: 13 }}>{"{name}"} becomes the reviewer&apos;s first name. With templates on, an empty box means AI writes a draft and you post it.</p>
+                <div className="form" style={{ gap: 10 }}>
+                  <label>5★ reply<textarea name="reply_5" rows={2} defaultValue={String(s.reply_5)} /></label>
+                  <label>4★ reply<textarea name="reply_4" rows={2} defaultValue={String(s.reply_4)} /></label>
+                  <label>3★ reply<textarea name="reply_3" rows={2} defaultValue={String(s.reply_3)} /></label>
+                  <label>1–2★ reply<textarea name="reply_low" rows={2} defaultValue={String(s.reply_low)} /></label>
+                </div>
+              </details>
+            </ActionForm>
+          </div>
+          <div className="app-card">
             <h2>✍ Draft a reply for a pasted review</h2>
             <ActionForm action={addReview} submit="Add and reply">
               <div className="row">
@@ -123,17 +149,6 @@ export default async function GoogleReply({ searchParams }: { searchParams: Prom
                 <label>Stars<select name="rating" defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{"★".repeat(n)} ({n})</option>)}</select></label>
               </div>
               <label>Review text<textarea name="comment" rows={3} maxLength={2000} /></label>
-            </ActionForm>
-          </div>
-          <div className="app-card">
-            <h2>Auto-reply settings</h2>
-            <p className="muted" style={{ marginTop: 0 }}>{"{name}"} becomes the reviewer&apos;s first name. Leave a box empty to always reply yourself.</p>
-            <ActionForm action={saveReplySettings} submit="Save" resetOnSuccess={false}>
-              <label className="check"><input type="checkbox" name="auto_reply" defaultChecked={!!s.auto_reply} /> Reply automatically{located ? " (new Google reviews, checked daily and on every sync)" : " (as soon as a review is added)"}</label>
-              <label>5★ reply<textarea name="reply_5" rows={2} defaultValue={String(s.reply_5)} /></label>
-              <label>4★ reply<textarea name="reply_4" rows={2} defaultValue={String(s.reply_4)} /></label>
-              <label>3★ reply<textarea name="reply_3" rows={2} defaultValue={String(s.reply_3)} /></label>
-              <label>1–2★ reply (empty = you reply yourself)<textarea name="reply_low" rows={2} defaultValue={String(s.reply_low)} /></label>
             </ActionForm>
           </div>
         </div>

@@ -1,35 +1,38 @@
 import writeXlsxFile from "write-excel-file/node";
 import { readSheet } from "read-excel-file/node";
 import { requireSql } from "@/lib/db";
+import { jainFromText, jainText, spiceFromText, spiceText, type Jain } from "@/lib/dish-info";
 
 /** Columns of the menu spreadsheet, in order. * = required. */
-export const MENU_COLUMNS = ["Category", "Item name", "Price", "Description", "Type", "Image link", "Available", "Bestseller", "Sort order", "GST %"] as const;
+export const MENU_COLUMNS = ["Category", "Item name", "Price", "Description", "Type", "Image link", "Available", "Bestseller", "Sort order", "GST %", "Spice level", "Jain", "Ingredients"] as const;
 
 export const SAMPLE_ROWS: (string | number)[][] = [
-  ["Beverages", "Masala chai", 40, "Ginger and cardamom tea", "Veg", "", "Yes", "Yes", 1, 5],
-  ["Beverages", "Cold coffee", 120, "", "Veg", "", "Yes", "No", 2, 5],
-  ["Snacks", "Egg sandwich", 90, "Grilled, with mint chutney", "Egg", "", "Yes", "No", 1, 5],
-  ["Mains", "Chicken biryani", 260, "", "Non-veg", "", "Yes", "Yes", 1, 5],
+  ["Beverages", "Masala chai", 40, "Ginger and cardamom tea", "Veg", "", "Yes", "Yes", 1, 5, "No", "", "Tea, milk, ginger, cardamom, sugar"],
+  ["Beverages", "Cold coffee", 120, "", "Veg", "", "Yes", "No", 2, 5, "No", "Yes", "Coffee, milk, sugar"],
+  ["Snacks", "Egg sandwich", 90, "Grilled, with mint chutney", "Egg", "", "Yes", "No", 1, 5, "Mild", "No", "Bread, egg, mint chutney, onion"],
+  ["Mains", "Chicken biryani", 260, "", "Non-veg", "", "Yes", "Yes", 1, 5, "Medium", "No", "Basmati rice, chicken, onion, curd, spices"],
 ];
 
 type Item = { category: string; name: string; price: number; description: string; veg: boolean; egg: boolean; image_url: string;
-  available: boolean; bestseller: boolean; sort: number; gst_rate: number };
+  available: boolean; bestseller: boolean; sort: number; gst_rate: number;
+  /* null = the file has no such column, so keep what the dish already has */ spice: number | null; jain: Jain | null; ingredients: string | null };
 
 const typeLabel = (veg: boolean, egg: boolean) => (veg ? "Veg" : egg ? "Egg" : "Non-veg");
 
 /** The business's current menu as spreadsheet rows (header first). */
 export async function menuRows(bizId: number): Promise<(string | number)[][]> {
   const rows = await requireSql()`
-    SELECT coalesce(c.name, '') AS category, i.name, i.price, i.description, i.veg, i.egg, i.image_url, i.available, i.bestseller, i.sort, i.gst_rate
+    SELECT coalesce(c.name, '') AS category, i.name, i.price, i.description, i.veg, i.egg, i.image_url, i.available, i.bestseller, i.sort, i.gst_rate, i.spice, i.jain, i.ingredients
     FROM menu_items i LEFT JOIN menu_categories c ON c.id = i.category_id
     WHERE i.business_id = ${bizId} ORDER BY c.sort NULLS LAST, c.name, i.sort, i.name`;
   return [[...MENU_COLUMNS], ...rows.map((r) => [String(r.category), String(r.name), Number(r.price), String(r.description), typeLabel(!!r.veg, !!r.egg),
-    String(r.image_url), r.available ? "Yes" : "No", r.bestseller ? "Yes" : "No", Number(r.sort), Number(r.gst_rate)])];
+    String(r.image_url), r.available ? "Yes" : "No", r.bestseller ? "Yes" : "No", Number(r.sort), Number(r.gst_rate),
+    spiceText(r.spice), jainText(r.jain), String(r.ingredients)])];
 }
 
 export async function xlsxBuffer(rows: (string | number)[][]) {
   const data = rows.map((r, n) => r.map((v) => (n === 0 ? { value: String(v), fontWeight: "bold" as const } : { value: v })));
-  return writeXlsxFile(data, { columns: MENU_COLUMNS.map((c) => ({ width: c === "Description" || c === "Image link" ? 36 : c === "Item name" ? 26 : 14 })) }).toBuffer();
+  return writeXlsxFile(data, { columns: MENU_COLUMNS.map((c) => ({ width: c === "Description" || c === "Image link" || c === "Ingredients" ? 36 : c === "Item name" ? 26 : 14 })) }).toBuffer();
 }
 
 /** Minimal CSV parser (quotes, commas and new lines inside quotes). */
@@ -95,11 +98,16 @@ export async function parseMenuFile(file: File): Promise<{ items: Item[]; errors
     if (!(gst >= 0 && gst <= 28)) return errors.push(`Row ${line} (${name}): GST should be between 0 and 28.`);
     const img = get("Image link");
     if (img && !/^https:\/\/\S+$/i.test(img)) return errors.push(`Row ${line} (${name}): the image link must start with https://`);
+    const spice = idx["Spice level"] < 0 ? null : spiceFromText(get("Spice level"));
+    if (idx["Spice level"] >= 0 && spice === null) return errors.push(`Row ${line} (${name}): spice level should be No, Mild, Medium or Hot.`);
+    const jain = idx.Jain < 0 ? null : jainFromText(get("Jain"));
+    if (idx.Jain >= 0 && jain === null) return errors.push(`Row ${line} (${name}): Jain should be Yes, No or On request.`);
     items.push({
       category, name, price: Math.round(price * 100) / 100, description: get("Description").slice(0, 300),
       veg: !/non|egg|nv/.test(type), egg: /egg/.test(type), image_url: img.slice(0, 500),
       available: yes(get("Available"), true), bestseller: yes(get("Bestseller"), false),
       sort: Math.floor(Number(get("Sort order")) || 0), gst_rate: gst,
+      spice, jain, ingredients: idx.Ingredients < 0 ? null : get("Ingredients").slice(0, 400),
     });
   });
   if (items.length > 2000) return { items: [], errors: ["Please keep the file under 2,000 items."] };
@@ -121,14 +129,15 @@ export async function importMenu(bizId: number, items: Item[], replace: boolean)
     sql`WITH src AS (
           SELECT j.*, (SELECT c.id FROM menu_categories c WHERE c.business_id = ${bizId} AND lower(c.name) = lower(j.category) ORDER BY c.id LIMIT 1) AS cat_id
           FROM jsonb_to_recordset(${payload}::jsonb) AS j(category text, name text, price numeric, description text, veg boolean, egg boolean,
-               image_url text, available boolean, bestseller boolean, sort int, gst_rate numeric)),
+               image_url text, available boolean, bestseller boolean, sort int, gst_rate numeric, spice int, jain text, ingredients text)),
         upd AS (
           UPDATE menu_items m SET price = s.price, description = s.description, veg = s.veg, egg = s.egg, image_url = s.image_url,
-                 available = s.available, bestseller = s.bestseller, sort = s.sort, gst_rate = s.gst_rate, on_menu = true
+                 available = s.available, bestseller = s.bestseller, sort = s.sort, gst_rate = s.gst_rate, on_menu = true,
+                 spice = coalesce(s.spice, m.spice), jain = coalesce(s.jain, m.jain), ingredients = coalesce(s.ingredients, m.ingredients)
           FROM src s WHERE m.business_id = ${bizId} AND m.category_id = s.cat_id AND lower(m.name) = lower(s.name)
           RETURNING m.id, lower(m.name) AS lname, m.category_id)
-        INSERT INTO menu_items (business_id, category_id, name, description, price, gst_rate, veg, egg, image_url, available, bestseller, sort)
-        SELECT ${bizId}, s.cat_id, s.name, s.description, s.price, s.gst_rate, s.veg, s.egg, s.image_url, s.available, s.bestseller, s.sort
+        INSERT INTO menu_items (business_id, category_id, name, description, price, gst_rate, veg, egg, image_url, available, bestseller, sort, spice, jain, ingredients)
+        SELECT ${bizId}, s.cat_id, s.name, s.description, s.price, s.gst_rate, s.veg, s.egg, s.image_url, s.available, s.bestseller, s.sort, coalesce(s.spice, 0), coalesce(s.jain, ''), coalesce(s.ingredients, '')
         FROM src s WHERE NOT EXISTS (SELECT 1 FROM upd u WHERE u.category_id = s.cat_id AND u.lname = lower(s.name))
         RETURNING id`,
   ];

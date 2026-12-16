@@ -3,14 +3,16 @@
 export type ReceiptData = {
   bill: { bill_no: number; created_at: string; table_name: string; customer_name: string; phone: string; subtotal: string; discount: string; gst: string; total: string; payment_mode: string; status: string };
   items: { name: string; price: string; qty: string }[];
+  order_ids?: number[];
   business: { name: string; address: string; city: string; phone: string; gstin: string; gst_inclusive: boolean };
 };
 const rs = (x: unknown) => `₹${Number(x).toFixed(2)}`;
 
 export default function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => void }) {
   const { bill, items, business: b } = data;
+  const orders = (data.order_ids?.length ?? 0) > 1 ? `Orders ${data.order_ids!.map((i) => `#${i}`).join(", ")}` : "";
   const text = [
-    `*${b.name}*`, `Bill #${bill.bill_no} · ${new Date(bill.created_at).toLocaleString("en-IN")}`, "",
+    `*${b.name}*`, `Bill #${bill.bill_no} · ${new Date(bill.created_at).toLocaleString("en-IN")}`, orders, "",
     ...items.map((i) => `${i.name} × ${Number(i.qty)} = ${rs(Number(i.price) * Number(i.qty))}`), "",
     Number(bill.discount) > 0 ? `Discount: −${rs(bill.discount)}` : "", `GST: ${rs(bill.gst)}`, `*Total: ${rs(bill.total)}*`, "", "Thank you for visiting!",
   ].filter((l, n, a) => l !== "" || a[n - 1] !== "").join("\n");
@@ -28,6 +30,7 @@ export default function Receipt({ data, onClose }: { data: ReceiptData; onClose:
           </div>
           <hr />
           <div>Bill #{bill.bill_no} · {new Date(bill.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>
+          {orders && <div>{orders}</div>}
           {bill.table_name && <div>Table {bill.table_name}</div>}
           {bill.customer_name && <div>{bill.customer_name}</div>}
           {bill.status === "cancelled" && <div><b>CANCELLED</b></div>}

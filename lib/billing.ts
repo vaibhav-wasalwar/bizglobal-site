@@ -5,6 +5,7 @@ import { calc, couponDiscount, MODES, type CouponRow, type Line } from "./pos";
 import { applyLoyalty, checkCoupon, program, progressLine, type Program } from "./loyalty";
 import { normalizePhone } from "./users";
 import { n } from "./biz";
+import { syncBillStock } from "./inventory";
 
 
 type Biz = Parameters<typeof program>[0] & { id: number; gst_inclusive: boolean };
@@ -79,6 +80,11 @@ export async function priceBill(biz: Biz, body: BillInput) {
 
 export async function saveBill(biz: Biz, userId: number, body: BillInput) {
   const sql = requireSql();
+  const orderIds = [...new Set([...(Array.isArray(body.order_ids) ? body.order_ids : []), body.order_id].map(Number).filter((x) => x > 0))].slice(0, 100);
+  if (orderIds.length) {
+    const closed = await sql`SELECT id FROM orders WHERE id = ANY(${orderIds}) AND business_id = ${biz.id} AND status IN ('billed', 'cancelled') ORDER BY id`;
+    if (closed.length) return { error: `Order ${closed.map((o) => `#${o.id}`).join(", ")} was already billed or cancelled. Check the table and try again.` };
+  }
   const pr = await priceBill(biz, body);
   if (pr.error || !pr.lines || !pr.totals || !pr.loyalty) return { error: pr.error };
   const { lines, totals, coupon, code, phone, loyalty: l } = pr;
@@ -120,8 +126,8 @@ export async function saveBill(biz: Biz, userId: number, body: BillInput) {
   if (customerId) await sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, points_earned, points_redeemed, created_by, bill_id)
       VALUES (${biz.id}, ${customerId}, ${Math.round(totals.total)}, ${l.stampsEarned}, ${l.redeemed}, ${Math.round(totals.discount)}, ${code || null}, ${l.pointsEarned}, ${l.pointsRedeemed}, ${userId}, ${billId})`;
   if (customerId) { const cid = customerId; after(() => autoMessage(biz.id, cid, "thanks")); }
-  const orderIds = [...(Array.isArray(body.order_ids) ? body.order_ids : []), body.order_id].map(Number).filter((x) => x > 0).slice(0, 100);
   if (orderIds.length) await sql`UPDATE orders SET status = 'billed', bill_id = ${billId} WHERE id = ANY(${orderIds}) AND business_id = ${biz.id} AND status <> 'billed'`;
+  after(() => syncBillStock(biz.id, billId, userId)); // ingredients, from the dishes' recipes
   return { id: billId, bill_no: Number(bill!.bill_no), totals: { subtotal: totals.subtotal, discount: totals.discount, taxable: totals.taxable, gst: totals.gst, total: totals.total }, reward };
 }
 
@@ -135,6 +141,7 @@ export async function cancelBill(biz: Biz, billId: number) {
       rewards = greatest(rewards - ${v.reward_redeemed ? 1 : 0}, 0) WHERE id = ${v.customer_id}`;
   if (b.coupon_code) await sql`UPDATE coupons SET uses = greatest(uses - 1, 0) WHERE business_id = ${biz.id} AND code = ${b.coupon_code}`;
   await sql`UPDATE menu_items m SET stock = m.stock + bi.qty FROM bill_items bi WHERE bi.bill_id = ${billId} AND bi.item_id = m.id AND m.stock IS NOT NULL`;
+  after(() => syncBillStock(biz.id, billId));
   return { ok: true };
 }
 
@@ -237,6 +244,7 @@ export async function updateBill(biz: Biz, billId: number, body: BillInput & { p
   for (const ln of lines) if (ln.item_id) await sql`UPDATE menu_items SET stock = greatest(stock - ${ln.qty}, 0) WHERE id = ${ln.item_id} AND stock IS NOT NULL`;
   await sql`UPDATE bills SET table_name = ${table}, payment_mode = ${mode}, subtotal = ${totals.subtotal}, discount = ${totals.discount},
             taxable = ${totals.taxable}, gst = ${totals.gst}, total = ${totals.total} WHERE id = ${billId}`;
+  after(() => syncBillStock(biz.id, billId));
 
   let reward = "";
   if (visit) {

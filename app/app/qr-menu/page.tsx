@@ -4,15 +4,19 @@ import { requireSql } from "@/lib/db";
 import { bizId, requireBusiness } from "@/lib/biz";
 import { qrDataUrl, siteOrigin } from "@/lib/qr";
 import { MENU_COLUMNS } from "@/lib/menu-io";
+import { JAIN, SPICE, toJain, toSpice } from "@/lib/dish-info";
+import { loadStandee } from "@/lib/standee-db";
+import { inkOn } from "@/lib/standee";
+import LogoPicker from "./LogoPicker";
 import {
-  addTables, deleteCategory, deleteItem, deleteTable, renameTable, saveCategory, saveItem, saveMenuSettings, setAvailable, uploadMenu,
+  addTables, confirmInfo, deleteCategory, deleteItem, deleteTable, renameTable, saveCategory, saveItem, saveMenuLogo, saveMenuSettings, setAvailable, uploadMenu,
 } from "./actions";
 import { AvailToggle, ConfirmButton, CopyLink, MenuSearch } from "./ui";
 
 export const metadata = { title: "QR menu" };
 type Ctx = Awaited<ReturnType<typeof requireBusiness>>;
 type R = Record<string, string | number | boolean | null>;
-type SP = { tab?: string; edit?: string; cat?: string; table?: string };
+type SP = { check?: string; tab?: string; edit?: string; cat?: string; table?: string };
 
 const TABS = [["items", "Menu items"], ["tables", "Tables & QR codes"], ["bulk", "Bulk upload (Excel)"], ["settings", "Settings"]] as const;
 const rs = (x: unknown) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -44,16 +48,19 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
     sql`SELECT gstin, address, phone, gst_inclusive, menu_ordering, menu_show_prices, menu_footer FROM businesses WHERE id = ${id}`,
   ])) as [Ctx, R[], R[], R[], R[]];
   const base = `${await siteOrigin()}/m/${biz.feedback_slug}`;
+  const toCheck = items.filter((i) => !i.info_checked).length;
+  const onlyCheck = tab === "items" && sp.check === "1" && toCheck > 0;
   const here = `/app/qr-menu?tab=${tab}`;
+  const shown = onlyCheck ? items.filter((i) => !i.info_checked) : items;
 
   const editItem = sp.edit === "new" ? {} as R : sp.edit ? items.find((i) => String(i.id) === sp.edit) : undefined;
   const editCat = sp.cat === "new" ? {} as R : sp.cat ? cats.find((c) => String(c.id) === sp.cat) : undefined;
   const editTable = sp.table ? tables.find((t) => String(t.id) === sp.table) : undefined;
 
   const groups = [
-    ...cats.map((c) => ({ id: Number(c.id), name: String(c.name), items: items.filter((i) => i.category_id === c.id) })),
-    { id: 0, name: cats.length ? "Other items" : "Menu", items: items.filter((i) => !i.category_id || !cats.some((c) => c.id === i.category_id)) },
-  ].filter((g) => g.id || g.items.length);
+    ...cats.map((c) => ({ id: Number(c.id), name: String(c.name), items: shown.filter((i) => i.category_id === c.id) })),
+    { id: 0, name: cats.length ? "Other items" : "Menu", items: shown.filter((i) => !i.category_id || !cats.some((c) => c.id === i.category_id)) },
+  ].filter((g) => (g.id && !onlyCheck) || g.items.length);
   const soldOut = items.filter((i) => !i.available).length;
 
   let tab2: React.ReactNode = null;
@@ -65,6 +72,15 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
           <Link className="app-btn sm" href={`${here}&cat=new`}>＋ Category</Link>
           <span className="muted" style={{ marginLeft: "auto" }}>{items.length} item{items.length === 1 ? "" : "s"} · {soldOut} sold out</span>
         </div>
+        {toCheck > 0 && (
+          <div className="app-card" style={{ marginBottom: 16 }}>
+            <p style={{ margin: "0 0 10px" }}><b>{toCheck} dish{toCheck === 1 ? " has" : "es have"} suggested details to check.</b> They were written from the dish names. Make sure the ingredients, spice level and Jain tag match your kitchen. Click Edit to correct a dish, or Looks right to accept it.</p>
+            <div className="btn-row" style={{ gap: 10 }}>
+              <Link className="app-btn sm" href={onlyCheck ? here : `${here}&check=1`}>{onlyCheck ? "Show all dishes" : "Show only these"}</Link>
+              <form action={confirmInfo}><ConfirmButton label="Accept all" confirmLabel="Click again: all details are correct" /></form>
+            </div>
+          </div>
+        )}
         {items.length === 0 && cats.length === 0 && (
           <div className="app-card"><p className="muted" style={{ margin: 0 }}>Your menu is empty. Click <b>＋ Add item</b>, or upload your whole menu from Excel in the <Link className="u" href="/app/qr-menu?tab=bulk">Bulk upload</Link> tab.</p></div>
         )}
@@ -88,6 +104,14 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
                     {i.stock != null && <span className="qm-tag mu">Stock {Number(i.stock)}</span>}
                   </div>
                   {i.description && <div className="muted qm-desc">{String(i.description)}</div>}
+                  {i.ingredients && <div className="muted qm-desc">Ingredients: {String(i.ingredients)}</div>}
+                  {(toSpice(i.spice) > 0 || toJain(i.jain) || !i.info_checked) && (
+                    <div className="qm-facts">
+                      {toSpice(i.spice) > 0 && <span className="qm-tag mu">{SPICE[toSpice(i.spice)]}</span>}
+                      {toJain(i.jain) && <span className="qm-tag mu">{JAIN[toJain(i.jain) as keyof typeof JAIN]}</span>}
+                      {!i.info_checked && <form action={confirmInfo}><input type="hidden" name="id" value={String(i.id)} /><button className="linkbtn">✓ Looks right</button></form>}
+                    </div>
+                  )}
                 </div>
                 <b className="qm-price">{rs(i.price)}</b>
                 <AvailToggle id={Number(i.id)} on={!!i.available} action={setAvailable} />
@@ -114,7 +138,7 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>Creates “Table 1”, “Table 2”… Use any name: “Garden 1”, “AC hall 3”, “Room 204”. Leave From empty to add one table with just that name.</p>
           </ActionForm>
-          <p style={{ margin: "12px 0 0" }}><Link className="app-btn" href="/app/qr-menu/print" target="_blank">🖨 Print all QR codes</Link></p>
+          <p style={{ margin: "12px 0 0" }}><Link className="app-btn" href="/app/qr-menu/print" target="_blank">🖨 Print all QR codes</Link> <Link className="app-btn" href="/app/qr-standee">🎨 Design standee</Link></p>
         </div>
         <div className="qm-qrs">
           {qrs.map((t) => (
@@ -169,6 +193,9 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
                   Available: "Yes or No. Empty means Yes.",
                   Bestseller: "Yes or No. Shows a Bestseller tag.",
                   "Sort order": "Number. Lower comes first inside its category.",
+                  "Spice level": "No, Mild, Medium or Hot. Empty means not spicy.",
+                  Jain: "Yes, No or On request. Empty means guests are told to ask the staff.",
+                  Ingredients: "Main ingredients, e.g. Paneer, tomato, cream, spices.",
                   "GST %": "0, 5, 12, 18 or 28. Empty means 5.",
                 } as Record<string, string>)[c]}</td></tr>
               ))}
@@ -178,6 +205,7 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
       </div>
     );
   } else {
+    const { s: brand, logo } = await loadStandee(biz.id);
     tab2 = (
       <div className="app-two">
         <div className="app-card">
@@ -197,11 +225,19 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
             <label>Phone on bill<input name="phone" defaultValue={String(b.phone ?? "")} maxLength={20} /></label>
           </ActionForm>
         </div>
+        <div style={{ display: "grid", gap: 18, alignContent: "start" }}>
+        <div className="app-card">
+          <h2>Logo on the menu</h2>
+          <ActionForm action={saveMenuLogo} submit="Save logo" resetOnSuccess={false}>
+            <LogoPicker initialLogo={logo} initialPlate={brand.plate} show={brand.menu_logo} name={biz.name} bg={brand.primary} ink={inkOn(brand.primary)} />
+          </ActionForm>
+        </div>
         <div className="app-card">
           <h2>Your menu link</h2>
           <p className="muted" style={{ marginTop: 0 }}>Share this on WhatsApp, Instagram or Google. Table QR codes add the table number to it.</p>
           <p style={{ wordBreak: "break-all" }}><a className="u" href={base} target="_blank" rel="noopener">{base}</a></p>
           <CopyLink url={base} />
+        </div>
         </div>
       </div>
     );
@@ -226,7 +262,14 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
           <ActionForm action={saveItem} submit={editItem.id ? "Save changes" : "Add item"} resetOnSuccess={false}>
             {editItem.id && <input type="hidden" name="id" value={String(editItem.id)} />}
             <label>Name<input name="name" required maxLength={120} defaultValue={String(editItem.name ?? "")} placeholder="Masala chai" autoFocus /></label>
-            <label>Description<input name="description" maxLength={300} defaultValue={String(editItem.description ?? "")} /></label>
+            <label>Description<input name="description" maxLength={300} defaultValue={String(editItem.description ?? "")} placeholder="What it is and how it tastes" /></label>
+            <label>Ingredients<textarea name="ingredients" rows={2} maxLength={400} defaultValue={String(editItem.ingredients ?? "")} placeholder="Paneer, tomato, cream, spices" /></label>
+            <div className="row">
+              <label>Spice level<select name="spice" defaultValue={String(toSpice(editItem.spice))}>{SPICE.map((t, n) => <option key={t} value={n}>{t}</option>)}</select></label>
+              <label>Jain (no onion or garlic)<select name="jain" defaultValue={toJain(editItem.jain)}>
+                <option value="">Not set (guests ask the staff)</option><option value="yes">Yes</option><option value="option">On request</option><option value="no">No</option>
+              </select></label>
+            </div>
             <div className="row">
               <label>Category<select name="category_id" defaultValue={String(editItem.category_id ?? "")}><option value="">No category</option>{cats.map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}</select></label>
               <label>Price ₹<input name="price" type="number" min={0} step="0.01" required defaultValue={editItem.id ? Number(editItem.price) : ""} /></label>

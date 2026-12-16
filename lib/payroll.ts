@@ -7,12 +7,22 @@ export type PayRow = {
   paid: { id: number; amount: number; paid_on: string; bonus: number; deductions: number; mode: string } | null;
 };
 
-/** Paid days = present + leave + half × 0.5. Absent and unmarked days are unpaid. */
+/**
+ * Paid days = present + leave + half × 0.5. Absent and unmarked days are unpaid.
+ * Each day is paid at the salary valid on that day (staff_salary_history), so a raise never changes earlier days.
+ */
 export async function payroll(bizId: number, month: string) {
   const sql = requireSql();
   const dim = daysInMonth(month);
+  const last = `${month}-${dim}`;
+  // Salary valid on a day: the newest row that had started by then, else the oldest row, else the staff member's own figure.
   const [rows, advances] = await Promise.all([
-    sql`SELECT s.id, s.name, s.role, s.monthly_salary,
+    sql`SELECT s.id, s.name, s.role,
+          coalesce((SELECT h.monthly_salary FROM staff_salary_history h WHERE h.staff_id = s.id
+                    ORDER BY h.effective_from <= ${last}::date DESC, abs(h.effective_from - ${last}::date) LIMIT 1), s.monthly_salary) AS monthly_salary,
+          coalesce(sum(CASE WHEN a.status IN ('present', 'leave') THEN 1 WHEN a.status = 'half' THEN 0.5 ELSE 0 END
+                    * coalesce((SELECT h.monthly_salary FROM staff_salary_history h WHERE h.staff_id = s.id
+                                ORDER BY h.effective_from <= a.date DESC, abs(h.effective_from - a.date) LIMIT 1), s.monthly_salary)), 0) AS day_pay,
           count(*) FILTER (WHERE a.status = 'present') AS present, count(*) FILTER (WHERE a.status = 'half') AS half,
           count(*) FILTER (WHERE a.status = 'leave') AS leave, count(*) FILTER (WHERE a.status = 'absent') AS absent,
           (SELECT coalesce(sum(amount), 0) FROM salary_advances v WHERE v.staff_id = s.id AND v.month = ${month}) AS advance,
@@ -27,7 +37,7 @@ export async function payroll(bizId: number, month: string) {
   ]);
   const out: PayRow[] = rows.map((r) => {
     const paidDays = n(r.present) + n(r.leave) + 0.5 * n(r.half);
-    const earned = Math.round((n(r.monthly_salary) * paidDays) / dim);
+    const earned = Math.round(n(r.day_pay) / dim);
     const advance = n(r.advance);
     return {
       id: Number(r.id), name: String(r.name), role: String(r.role || ""), monthly: n(r.monthly_salary),

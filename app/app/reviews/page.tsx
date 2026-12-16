@@ -25,6 +25,7 @@ export default async function Reviews() {
           <div className="btn-row" style={{ justifyContent: "center" }}>
             <a className="app-btn pri" href={`/f/${biz.feedback_slug}`} target="_blank" rel="noopener">Open feedback screen</a>
             <Link className="app-btn" href="/app/reviews/print">Print QR cards</Link>
+            <Link className="app-btn" href="/app/qr-standee">Design standee</Link>
             <a className="app-btn" href={qr} download="review-qr.png">Download QR</a>
           </div>
           {!biz.google_review_url && <p className="muted" style={{ fontSize: 13.5, marginTop: 14 }}>Add your Google review link or Place ID in <Link href="/app/settings" style={{ textDecoration: "underline" }}>settings</Link> so 4–5 star customers are sent there.</p>}

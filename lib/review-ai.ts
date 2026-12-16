@@ -45,7 +45,7 @@ function clampRating(r: number) {
 }
 
 /** One Gemini call (retried once if Google is busy). Returns the answer text (thought parts skipped), or throws. */
-async function gemini(prompt: string, config: Record<string, unknown>): Promise<string> {
+export async function gemini(prompt: string, config: Record<string, unknown>): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY not set");
   const model = process.env.GEMINI_MODEL || "gemini-flash-lite-latest";

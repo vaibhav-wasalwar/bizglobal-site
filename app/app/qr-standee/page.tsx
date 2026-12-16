@@ -1,0 +1,32 @@
+import Link from "next/link";
+import { requireBusiness } from "@/lib/biz";
+import { qrDataUrl, siteOrigin } from "@/lib/qr";
+import { loadStandee } from "@/lib/standee-db";
+import Editor from "./Editor";
+
+export const metadata = { title: "QR standee design" };
+
+/** Design the printed QR standee once (logo, brand colours, tagline, call-to-action); both QR print pages use it. */
+export default async function StandeePage() {
+  const [{ me, biz }, origin] = await Promise.all([requireBusiness(), siteOrigin()]);
+  const [{ s, logo }, menuQr, reviewQr] = await Promise.all([
+    loadStandee(biz.id),
+    qrDataUrl(`${origin}/m/${biz.feedback_slug}`, 500),
+    qrDataUrl(`${origin}/f/${biz.feedback_slug}`, 500),
+  ]);
+  return (
+    <>
+      <div className="app-top">
+        <div>
+          <h1>QR standee design</h1>
+          <p className="muted" style={{ margin: 0 }}>Upload your logo and the standee takes your brand colours. Used for your menu QR and review QR prints.</p>
+        </div>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <Link className="app-btn" href="/app/qr-menu/print">Print menu QR</Link>
+          <Link className="app-btn" href="/app/reviews/print">Print review QR</Link>
+        </div>
+      </div>
+      <Editor initial={s} initialLogo={logo} name={biz.name} menuQr={menuQr} reviewQr={reviewQr} canEdit={me.role === "owner"} />
+    </>
+  );
+}

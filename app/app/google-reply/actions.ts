@@ -2,30 +2,32 @@
 import { revalidatePath } from "next/cache";
 import { requireSql } from "@/lib/db";
 import { requireBusiness } from "@/lib/biz";
-import { suggestReply, templateReply } from "@/lib/google";
 import { redirect } from "next/navigation";
-import { gbpConfigured, listLocations, postReply, syncReviews } from "@/lib/gbp";
+import { ensureReplyColumns, gbpConfigured, listLocations, postReply, replyBiz, replyFor, syncReviews, type ReplySettings } from "@/lib/gbp";
+import { writeOwnerReply } from "@/lib/reply-ai";
 import type { ActionState } from "../actions";
 
 const str = (f: FormData, k: string, max = 1000) => String(f.get(k) ?? "").trim().slice(0, max);
 
 async function settings(bizId: number) {
   const sql = requireSql();
+  await ensureReplyColumns();
   await sql`INSERT INTO google_settings (business_id) VALUES (${bizId}) ON CONFLICT DO NOTHING`;
   const [s] = await sql`SELECT * FROM google_settings WHERE business_id = ${bizId}`;
-  return s as { auto_reply: boolean; reply_5: string; reply_4: string; reply_3: string; reply_low: string };
+  return s as ReplySettings;
 }
 
 export async function saveReplySettings(_: ActionState, f: FormData): Promise<ActionState> {
   const { biz } = await requireBusiness();
   await settings(biz.id);
-  await requireSql()`UPDATE google_settings SET auto_reply = ${f.get("auto_reply") === "on"}, reply_5 = ${str(f, "reply_5")}, reply_4 = ${str(f, "reply_4")},
-    reply_3 = ${str(f, "reply_3")}, reply_low = ${str(f, "reply_low")} WHERE business_id = ${biz.id}`;
+  const style = f.get("reply_style") === "template" ? "template" : "ai";
+  await requireSql()`UPDATE google_settings SET auto_reply = ${f.get("auto_reply") === "on"}, reply_style = ${style}, auto_low = ${f.get("auto_low") === "on"},
+    reply_5 = ${str(f, "reply_5")}, reply_4 = ${str(f, "reply_4")}, reply_3 = ${str(f, "reply_3")}, reply_low = ${str(f, "reply_low")} WHERE business_id = ${biz.id}`;
   revalidatePath("/app", "layout");
-  return { ok: true, message: "Reply templates saved." };
+  return { ok: true, message: "Auto-reply settings saved." };
 }
 
-/** Add a review you copied from Google. With auto-reply on, the reply is written straight away from your template. */
+/** Add a review you copied from Google. With auto-reply on, the reply is written straight away (AI or your template). */
 export async function addReview(_: ActionState, f: FormData): Promise<ActionState> {
   const { biz } = await requireBusiness();
   const rating = Math.floor(Number(f.get("rating")));
@@ -34,7 +36,7 @@ export async function addReview(_: ActionState, f: FormData): Promise<ActionStat
   const s = await settings(biz.id);
   let reply = "", source: string | null = null;
   if (s.auto_reply) {
-    reply = templateReply(s, rating, name);
+    reply = (await replyFor(s, await replyBiz(biz.id), { rating, reviewer: name, comment })).text;
     if (reply) source = "auto";
   }
   await requireSql()`INSERT INTO google_reviews (business_id, reviewer, rating, comment, reply, reply_source) VALUES (${biz.id}, ${name}, ${rating}, ${comment}, ${reply}, ${source})`;
@@ -47,9 +49,10 @@ export async function suggest(f: FormData) {
   const sql = requireSql();
   const [r] = await sql`SELECT * FROM google_reviews WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
   if (!r) return;
-  const s = await settings(biz.id);
-  const text = templateReply(s, Number(r.rating), String(r.reviewer)) || suggestReply(Number(r.rating), String(r.reviewer), String(r.comment), biz.name);
-  await sql`UPDATE google_reviews SET reply = ${text}, reply_source = 'auto' WHERE id = ${r.id}`;
+  // A fresh AI reply each press (different from the one in the box).
+  const { text } = await writeOwnerReply({ biz: await replyBiz(biz.id), rating: Number(r.rating), reviewer: String(r.reviewer), comment: String(r.comment), previous: String(r.reply || "") });
+  const source = r.review_id ? "draft" : "auto"; // Google-linked: not posted until the owner presses Post
+  await sql`UPDATE google_reviews SET reply = ${text}, reply_source = ${source} WHERE id = ${r.id}`;
   revalidatePath("/app", "layout");
   redirect(`/app/google-reply?g=suggested#r${r.id}`);
 }
@@ -86,7 +89,7 @@ export async function postToGoogle(f: FormData) {
 export async function syncNow() {
   const { biz } = await requireBusiness();
   let msg = "synced";
-  try { const r = await syncReviews(biz.id); msg = `synced&n=${r.synced}&r=${r.replied}`; }
+  try { const r = await syncReviews(biz.id, 10); msg = `synced&n=${r.synced}&r=${r.replied}`; }
   catch (e) { console.error("[google sync]", (e as Error).message); msg = "syncfail"; }
   revalidatePath("/app", "layout");
   redirect(`/app/google-reply?g=${msg}`);

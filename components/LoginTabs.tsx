@@ -6,7 +6,7 @@ import PasswordField from "./PasswordField";
 import { useApi } from "./useApi";
 import { brand } from "@/lib/content";
 
-type Tab = "business" | "customer" | "team";
+type Tab = "business" | "staff" | "customer" | "team";
 
 function PasswordLogin({ kind, forgot }: { kind: "business" | "team"; forgot?: React.ReactNode }) {
   const api = useApi();
@@ -45,8 +45,8 @@ export default function LoginTabs({ initial = "business" }: { initial?: Tab }) {
   const [tab, setTab] = useState<Tab>(initial);
   return (
     <>
-      <div className="tabs" role="tablist">
-        {([["business", "Business"], ["customer", "Customer"], ["team", `${brand.name} team`]] as const).map(([k, label]) => (
+      <div className="tabs four" role="tablist">
+        {([["business", "Business"], ["staff", "Staff"], ["customer", "Customer"], ["team", `${brand.name} team`]] as const).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}</button>
         ))}
       </div>
@@ -62,6 +62,14 @@ export default function LoginTabs({ initial = "business" }: { initial?: Tab }) {
           </div>
           <p className="auth-note" style={{ marginTop: 12 }}>Customers: use the <b>Customer</b> tab. No sign-up needed, just your mobile number.</p>
         </>
+      )}
+
+      {tab === "staff" && (
+        <div className="form">
+          <p className="auth-note" style={{ margin: 0 }}>Work at a restaurant or shop that uses {brand.name}? See your attendance, salary slips and leave, and send requests to your owner.</p>
+          <a href="/staff/login" className="btn btn-primary auth-btn">Log in with mobile number and PIN</a>
+          <p className="auth-note" style={{ margin: 0 }}>First time? Use the mobile number your owner has for you, or open the invite link they sent.</p>
+        </div>
       )}
 
       {tab === "customer" && (

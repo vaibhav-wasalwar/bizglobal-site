@@ -20,7 +20,8 @@ export async function createOtp(phone: string, kind: string): Promise<{ code?: s
   return { code };
 }
 
-export async function checkOtp(phone: string, kind: string, code: string): Promise<{ ok: boolean; error?: string }> {
+/** Checks a code. With consume=false the code stays valid, so it can be used up later with useOtp(). */
+export async function checkOtp(phone: string, kind: string, code: string, consume = true): Promise<{ ok: boolean; error?: string; id?: number }> {
   const sql = requireSql();
   const [row] = await sql`
     SELECT id, code_hash, attempts FROM otp_codes
@@ -32,6 +33,12 @@ export async function checkOtp(phone: string, kind: string, code: string): Promi
     await sql`UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ${row.id}`;
     return { ok: false, error: "That code is not right. Please check and try again." };
   }
-  await sql`UPDATE otp_codes SET consumed_at = now() WHERE id = ${row.id}`;
-  return { ok: true };
+  if (consume) await sql`UPDATE otp_codes SET consumed_at = now() WHERE id = ${row.id}`;
+  return { ok: true, id: Number(row.id) };
+}
+
+/** Uses up a checked code. False if it was already used (e.g. a double tap). */
+export async function useOtp(id: number): Promise<boolean> {
+  const rows = await requireSql()`UPDATE otp_codes SET consumed_at = now() WHERE id = ${id} AND consumed_at IS NULL RETURNING id`;
+  return rows.length > 0;
 }

@@ -17,8 +17,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const [bill] = await sql`SELECT * FROM bills WHERE id = ${Number(id)} AND business_id = ${ctx.biz.id}`;
   if (!bill) return fail("Bill not found.", 404);
   const items = await sql`SELECT name, price, qty, gst_rate FROM bill_items WHERE bill_id = ${bill.id} ORDER BY id`;
+  const orders = await sql`SELECT id FROM orders WHERE bill_id = ${bill.id} AND business_id = ${ctx.biz.id} ORDER BY id`;
   const b = ctx.biz;
-  return NextResponse.json({ bill, items, business: { name: b.name, address: b.address, city: b.city, phone: b.phone, gstin: b.gstin, gst_inclusive: b.gst_inclusive } });
+  return NextResponse.json({ bill, items, order_ids: orders.map((o) => Number(o.id)), business: { name: b.name, address: b.address, city: b.city, phone: b.phone, gstin: b.gstin, gst_inclusive: b.gst_inclusive } });
 }
 
 // POST: add/change items on a saved bill (same bill number). {preview:true} only works out totals.

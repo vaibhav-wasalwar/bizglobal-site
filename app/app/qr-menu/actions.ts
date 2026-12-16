@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 import { requireSql } from "@/lib/db";
 import { requireBusiness } from "@/lib/biz";
 import { importMenu, parseMenuFile } from "@/lib/menu-io";
+import { toJain, toSpice } from "@/lib/dish-info";
+import { normalizeStandee } from "@/lib/standee";
+import { ensureStandeeTable } from "@/lib/standee-db";
 import type { ActionState } from "../actions";
 
 const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max);
@@ -30,16 +33,18 @@ export async function saveItem(_: ActionState, f: FormData): Promise<ActionState
   const v = {
     desc: str(f, "description", 300), veg: type === "veg", egg: type === "egg", available: f.get("available") === "on",
     on_menu: f.get("on_menu") === "on", bestseller: f.get("bestseller") === "on", sort: Math.floor(Number(f.get("sort")) || 0),
+    spice: toSpice(f.get("spice")), jain: toJain(f.get("jain")), ingredients: str(f, "ingredients", 400),
   };
   if (id) {
     await sql`UPDATE menu_items SET name = ${name}, description = ${v.desc}, price = ${price}, gst_rate = ${gst}, veg = ${v.veg}, egg = ${v.egg},
               available = ${v.available}, on_menu = ${v.on_menu}, bestseller = ${v.bestseller}, image_url = ${img}, sort = ${v.sort}, stock = ${stock},
+              spice = ${v.spice}, jain = ${v.jain}, ingredients = ${v.ingredients}, info_checked = true,
               category_id = (SELECT id FROM menu_categories WHERE id = ${cat} AND business_id = ${biz.id})
               WHERE id = ${id} AND business_id = ${biz.id}`;
   } else {
-    await sql`INSERT INTO menu_items (business_id, category_id, name, description, price, gst_rate, veg, egg, available, on_menu, bestseller, image_url, sort, stock)
+    await sql`INSERT INTO menu_items (business_id, category_id, name, description, price, gst_rate, veg, egg, available, on_menu, bestseller, image_url, sort, stock, spice, jain, ingredients)
               VALUES (${biz.id}, (SELECT id FROM menu_categories WHERE id = ${cat} AND business_id = ${biz.id}), ${name}, ${v.desc}, ${price}, ${gst},
-                      ${v.veg}, ${v.egg}, ${v.available}, ${v.on_menu}, ${v.bestseller}, ${img}, ${v.sort}, ${stock})`;
+                      ${v.veg}, ${v.egg}, ${v.available}, ${v.on_menu}, ${v.bestseller}, ${img}, ${v.sort}, ${stock}, ${v.spice}, ${v.jain}, ${v.ingredients})`;
   }
   back();
   return {};
@@ -49,6 +54,13 @@ export async function saveItem(_: ActionState, f: FormData): Promise<ActionState
 export async function setAvailable(f: FormData) {
   const { biz } = await requireBusiness();
   await requireSql()`UPDATE menu_items SET available = ${f.get("available") === "on"} WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  revalidatePath("/app", "layout");
+}
+/** "Looks right": staff checked the suggested details of one dish (or of every dish, when no id is sent). */
+export async function confirmInfo(f: FormData) {
+  const { biz } = await requireBusiness();
+  const id = Number(f.get("id")) || null;
+  await requireSql()`UPDATE menu_items SET info_checked = true WHERE business_id = ${biz.id} AND NOT info_checked AND (${id}::bigint IS NULL OR id = ${id}::bigint)`;
   revalidatePath("/app", "layout");
 }
 export async function deleteItem(f: FormData) {
@@ -133,6 +145,31 @@ export async function uploadMenu(_: ActionState, f: FormData): Promise<ActionSta
   if (!items.length) return { error: "No items found in the file." };
   const r = await importMenu(biz.id, items, replace);
   return done(replace ? `Menu replaced: ${r.added} items.` : `${r.added} new item${r.added === 1 ? "" : "s"} added, ${r.updated} updated.`);
+}
+
+/** Logo on the guest menu. It is shared with the printed standee, whose colours stay as they are. */
+export async function saveMenuLogo(_: ActionState, f: FormData): Promise<ActionState> {
+  const { me, biz } = await requireBusiness();
+  if (me.role !== "owner") return { error: "Only the owner can change the logo." };
+  const show = f.get("menu_logo") === "on";
+  const logo = String(f.get("logo") ?? ""); // only sent when a new one was chosen
+  await ensureStandeeTable();
+  const sql = requireSql();
+  if (!logo) {
+    await sql`INSERT INTO qr_standee (business_id, settings) VALUES (${biz.id}, ${JSON.stringify({ menu_logo: show })}::jsonb)
+      ON CONFLICT (business_id) DO UPDATE SET settings = qr_standee.settings || EXCLUDED.settings, updated_at = now()`;
+  } else {
+    if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo)) return { error: "The logo must be a PNG, JPG or WebP image." };
+    if (logo.length > 400_000) return { error: "The logo is too large. Try a smaller image." };
+    let colors: unknown;
+    try { colors = JSON.parse(String(f.get("colors") ?? "{}")); } catch { return { error: "Something went wrong. Reload and try again." }; }
+    const s = { ...normalizeStandee(colors), menu_logo: show };
+    // First logo ever: the standee starts with its colours. Later: only the logo and what it sits on change.
+    await sql`INSERT INTO qr_standee (business_id, settings, logo) VALUES (${biz.id}, ${JSON.stringify(s)}::jsonb, ${logo})
+      ON CONFLICT (business_id) DO UPDATE SET settings = qr_standee.settings || ${JSON.stringify({ menu_logo: show, plate: s.plate })}::jsonb,
+        logo = EXCLUDED.logo, updated_at = now()`;
+  }
+  return done(show ? "Saved. Your logo is on the QR menu." : "Saved. The logo is hidden on the QR menu.");
 }
 
 export async function saveMenuSettings(_: ActionState, f: FormData): Promise<ActionState> {

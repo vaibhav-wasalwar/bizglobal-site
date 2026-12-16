@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { requireSql } from "@/lib/db";
 import { bizId, requireBusiness, todayIST } from "@/lib/biz";
+import { inventoryAlerts } from "@/lib/inventory";
+import { fromNow, showQty } from "@/lib/stock-units";
+import { ScreenAlerts } from "@/components/AlertPopups";
 import { resolveFeedback } from "../actions";
 import { addReminder, deleteReminder, toggleReminder } from "./actions";
 
@@ -20,7 +23,7 @@ export default async function Alerts() {
   const id = await bizId();
   const today = todayIST();
   const sql = requireSql();
-  const [{ biz }, lows, reminders, birthdays, ready, drifting, offers, stock] = (await Promise.all([
+  const [{ biz }, lows, reminders, birthdays, ready, drifting, offers, stock, inventory] = (await Promise.all([
     requireBusiness(),
     sql`SELECT id, rating, comment, name, phone, created_at FROM feedback WHERE business_id = ${id} AND rating <= 3 AND NOT resolved ORDER BY created_at DESC LIMIT 30`,
     sql`SELECT id, text, due_on, done FROM reminders WHERE business_id = ${id} AND (NOT done OR due_on >= ${today}::date - 7) ORDER BY done, due_on, id LIMIT 100`,
@@ -39,7 +42,9 @@ export default async function Alerts() {
         ORDER BY count(v.id) DESC, max(v.created_at) DESC LIMIT 20`,
     sql`SELECT code, description, expires_on FROM coupons WHERE business_id = ${id} AND active AND expires_on BETWEEN ${today}::date AND ${today}::date + 3 ORDER BY expires_on`,
     sql`SELECT name, stock FROM menu_items WHERE business_id = ${id} AND stock IS NOT NULL AND stock <= 5 AND available ORDER BY stock, name LIMIT 20`,
-  ])) as [Awaited<ReturnType<typeof requireBusiness>>, R[], R[], R[], R[], R[], R[], R[]];
+    inventoryAlerts(id),
+  ])) as [Awaited<ReturnType<typeof requireBusiness>>, R[], R[], R[], R[], R[], R[], R[], Awaited<ReturnType<typeof inventoryAlerts>>];
+  const inv = biz.off_modules.includes("inventory") ? null : inventory;
 
   const dueStr = (r: R) => (r.due_on instanceof Date ? r.due_on.toISOString().slice(0, 10) : String(r.due_on).slice(0, 10));
   const due = reminders.filter((r) => !r.done && dueStr(r) <= today);
@@ -59,6 +64,22 @@ export default async function Alerts() {
       key: `r${r.id}`, tag: dueStr(r) < today ? "Overdue" : "Reminder", tone: dueStr(r) < today ? "red" : "blue",
       title: String(r.text), detail: dueStr(r) < today ? `Was due ${day(r.due_on)}` : "Due today",
       action: <form action={toggleReminder}><input type="hidden" name="id" value={String(r.id)} /><button className="app-btn sm">Done</button></form>,
+    })),
+    ...(inv?.soon ?? []).map((b): Alert => ({
+      key: `x${b.id}`, tag: "Expiring", tone: "red",
+      title: <>{b.name}: {showQty(b.left, b.unit)} expires {fromNow(b.expires.getTime() - Date.now())}</>,
+      detail: b.value >= 1 ? `Worth ₹${Math.round(b.value).toLocaleString("en-IN")}. Use it first.` : "Use it first.",
+      action: <Link className="linkbtn" href="/app/inventory?tab=expiry">See expiry</Link>,
+    })),
+    ...(inv?.expired.count ? [{
+      key: "expired", tag: "Expired", tone: "red" as const, title: <>Expired stock moved to wastage: {inv.expired.names}</>,
+      detail: `₹${Math.round(inv.expired.value).toLocaleString("en-IN")} in the last 24 hours.`, action: <Link className="linkbtn" href="/app/inventory?tab=waste">See wastage</Link>,
+    }] : []),
+    ...(inv?.low ?? []).map((i): Alert => ({
+      key: `i${i.id}`, tag: i.stock < 0 ? "Count needed" : i.stock === 0 ? "Out of stock" : "Low stock", tone: i.stock <= 0 ? "red" : "amber",
+      title: i.stock < 0 ? <>{i.name}: more sold than the stock entered</> : i.stock === 0 ? <>{i.name} is finished</> : <>{i.name}: {showQty(i.stock, i.unit)} left</>,
+      detail: i.stock > 0 ? `Your low level is ${showQty(i.low, i.unit)}.` : undefined,
+      action: <Link className="linkbtn" href={`/app/inventory?tab=${i.stock < 0 ? "count" : "purchases"}`}>{i.stock < 0 ? "Count stock" : "Record purchase"}</Link>,
     })),
     ...birthdays.map((c): Alert => ({
       key: `b${c.phone}`, tag: "Birthday", tone: "green",
@@ -90,7 +111,7 @@ export default async function Alerts() {
 
   return (
     <>
-      <div className="app-top"><div><h1>Alerts</h1><p className="muted" style={{ margin: 0 }}>Complaints, birthdays, customers drifting away, offers about to end, and your own to-dos.</p></div></div>
+      <div className="app-top"><div><h1>Alerts</h1><p className="muted" style={{ margin: 0 }}>Complaints, stock running low or expiring, birthdays, customers drifting away, offers about to end, and your own to-dos. Important ones also pop up on every page.</p></div><ScreenAlerts /></div>
       <div className="al-grid">
         <section className="app-card">
           <div className="al-head"><h2>Today&apos;s alerts</h2><span className={`al-count${alerts.length ? " on" : ""}`}>{alerts.length}</span></div>

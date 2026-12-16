@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireSql } from "@/lib/db";
-import { createOrder } from "@/lib/orders";
+import { blockMessage, guestState, placeGuestOrder } from "@/lib/guest-orders";
+import { orderLines } from "@/lib/orders";
 import { fail, ok } from "@/lib/api";
+import { checkOtp, useOtp } from "@/lib/otp";
+import { normalizePhone } from "@/lib/users";
+import { orderOtpOn } from "@/lib/whatsapp";
 
 async function bizBySlug(slug: string) {
   const sql = requireSql();
@@ -16,7 +20,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ slug: stri
   const sql = requireSql();
   const [categories, items] = await Promise.all([
     sql`SELECT id, name FROM menu_categories WHERE business_id = ${b.id} ORDER BY sort, name`,
-    sql`SELECT id, category_id, name, description, price, veg, egg, image_url, bestseller, available FROM menu_items WHERE business_id = ${b.id} AND on_menu ORDER BY sort, name`,
+    sql`SELECT id, category_id, name, description, price, veg, egg, image_url, bestseller, available, spice, jain, ingredients FROM menu_items WHERE business_id = ${b.id} AND on_menu ORDER BY sort, name`,
   ]);
   return NextResponse.json({ business: { name: b.name, city: b.city, ordering: b.menu_ordering }, categories,
     items: b.menu_show_prices ? items : items.map(({ price: _p, ...i }) => i) });
@@ -30,12 +34,31 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     if (body.website) return ok({ order_id: 0, total: 0 }); // honeypot
     if (!b.menu_ordering) return fail("Ordering from the table is turned off. Please order at the counter.", 403);
-    const r = await createOrder(Number(b.id), {
-      items: ((body.items as { id: number; qty: number }[]) || []).map((i) => ({ id: Number(i.id), qty: Number(i.qty) })),
-      table: String(body.table || ""), name: String(body.name || ""), phone: String(body.phone || ""), note: String(body.note || ""),
-      source: "qr", status: "new", publicOnly: true,
-    });
-    return r.error ? fail(r.error) : ok(r);
+    const name = String(body.name || "").trim();
+    const phone = normalizePhone(String(body.phone || ""));
+    if (name.length < 2) return fail("Please enter your name.");
+    if (!phone) return fail("Please enter a valid 10-digit mobile number.");
+    const otpOn = orderOtpOn();
+    let otpId = 0;
+    if (otpOn) {
+      const code = String(body.code || "").trim();
+      if (!/^\d{6}$/.test(code)) return fail("Please enter the 6-digit code sent to your phone.");
+      const v = await checkOtp(phone, "order", code, false); // used up only when the order is really placed
+      if (!v.ok) return fail(v.error!, 401);
+      otpId = v.id!;
+    }
+    const bizId = Number(b.id);
+    const table = String(body.table || "").trim().slice(0, 30);
+    const st = await guestState(bizId, table, phone);
+    if (st.block) return fail(blockMessage(st.block, otpOn), 409);
+    const choice = body.bill_choice === "join" || body.bill_choice === "separate" ? body.bill_choice : null;
+    if (st.running && !choice) return NextResponse.json({ error: "Please choose one bill or a separate bill.", need_choice: true,
+      ...(otpOn ? { running: { count: st.running.count, total: st.running.total } } : {}) }, { status: 409 });
+    const l = await orderLines(bizId, ((body.items as { id: number; qty: number }[]) || []).map((i) => ({ id: Number(i.id), qty: Number(i.qty) })), true);
+    if (l.error !== undefined) return fail(l.error);
+    if (otpOn && !(await useOtp(otpId))) return fail("This code was already used. Please ask for a new one.", 401);
+    const r = await placeGuestOrder(bizId, { table, name, phone, note: String(body.note || ""), lines: l.lines, total: l.total, join: choice === "join" });
+    return r.block ? fail(blockMessage(r.block, otpOn), 409) : ok({ order_id: r.order_id, total: r.total });
   } catch (e) {
     console.error("[public order]", (e as Error).message);
     return fail("Could not place your order. Please ask the staff.", 500);

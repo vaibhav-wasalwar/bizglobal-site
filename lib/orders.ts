@@ -15,36 +15,50 @@ export async function ordersWithItems(bizId: number, all = false) {
   return orders;
 }
 
-export async function createOrder(bizId: number, input: {
-  items: { id?: number; name?: string; price?: number; qty?: number }[]; table?: string; name?: string; phone?: string; note?: string;
-  source: "qr" | "pos"; status: "new" | "preparing"; publicOnly?: boolean;
-}) {
+type OrderLine = { item_id: number | null; name: string; price: number; qty: number };
+type OrderItems = { id?: number; name?: string; price?: number; qty?: number }[];
+
+/** Checks the items against the menu. Prices of menu items always come from the database. */
+export async function orderLines(bizId: number, items: OrderItems, publicOnly = false): Promise<{ error: string; lines?: undefined; total?: undefined } | { error?: undefined; lines: OrderLine[]; total: number }> {
   const sql = requireSql();
-  const list = (Array.isArray(input.items) ? input.items : []).slice(0, 100);
+  const list = (Array.isArray(items) ? items : []).slice(0, 100);
   if (!list.length) return { error: "Your order is empty." };
   const ids = list.map((i) => Number(i.id)).filter((x) => x > 0);
   const menu = ids.length
     ? await sql`SELECT id, name, price FROM menu_items WHERE business_id = ${bizId} AND id = ANY(${ids}) AND available
-                AND (${!input.publicOnly} OR on_menu)`
+                AND (${!publicOnly} OR on_menu)`
     : [];
   const byId = new Map(menu.map((m) => [Number(m.id), m]));
-  const lines: { item_id: number | null; name: string; price: number; qty: number }[] = [];
+  const lines: OrderLine[] = [];
   for (const i of list) {
     const qty = Math.min(50, Math.max(1, Math.floor(Number(i.qty) || 1)));
     if (i.id) {
       const m = byId.get(Number(i.id));
       if (!m) return { error: "Some items are no longer available. Please refresh the menu." };
       lines.push({ item_id: Number(m.id), name: String(m.name), price: Number(m.price), qty });
-    } else if (!input.publicOnly && i.name) {
+    } else if (!publicOnly && i.name) {
       lines.push({ item_id: null, name: String(i.name).slice(0, 120), price: Math.max(0, Number(i.price) || 0), qty });
     }
   }
   if (!lines.length) return { error: "Your order is empty." };
-  const total = Math.round(lines.reduce((s, l) => s + l.price * l.qty, 0) * 100) / 100;
+  return { lines, total: Math.round(lines.reduce((s, l) => s + l.price * l.qty, 0) * 100) / 100 };
+}
+
+export async function saveOrderLines(orderId: number, lines: OrderLine[]) {
+  await requireSql()`INSERT INTO order_items (order_id, item_id, name, price, qty)
+            SELECT ${orderId}, x.item_id, x.name, x.price, x.qty FROM jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) AS x(item_id bigint, name text, price numeric, qty int)`;
+}
+
+/** Orders taken by staff (POS). Guest orders from the QR menu go through lib/guest-orders.ts. */
+export async function createOrder(bizId: number, input: {
+  items: OrderItems; table?: string; name?: string; phone?: string; note?: string; source: "qr" | "pos"; status: "new" | "preparing";
+}) {
+  const sql = requireSql();
+  const { error, lines, total } = await orderLines(bizId, input.items);
+  if (error !== undefined) return { error };
   const [o] = await sql`INSERT INTO orders (business_id, table_name, customer_name, phone, note, source, status, total)
     VALUES (${bizId}, ${String(input.table || "").slice(0, 30)}, ${String(input.name || "").slice(0, 60)}, ${String(input.phone || "").replace(/\D/g, "").slice(0, 15)},
             ${String(input.note || "").slice(0, 300)}, ${input.source}, ${input.status}, ${total}) RETURNING id`;
-  await sql`INSERT INTO order_items (order_id, item_id, name, price, qty)
-            SELECT ${o.id}, x.item_id, x.name, x.price, x.qty FROM jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) AS x(item_id bigint, name text, price numeric, qty int)`;
+  await saveOrderLines(Number(o.id), lines);
   return { order_id: Number(o.id), total };
 }

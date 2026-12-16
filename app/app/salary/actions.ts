@@ -3,13 +3,17 @@ import { revalidatePath } from "next/cache";
 import { requireSql } from "@/lib/db";
 import { requireBusiness, todayIST } from "@/lib/biz";
 import { payroll } from "@/lib/payroll";
+import { canSeePrivate } from "@/lib/staff";
+import { notice } from "@/lib/portal";
+import { monthName, rupees } from "@/lib/portal-text";
 import type { ActionState } from "../actions";
 
 const okMonth = (m: string) => /^\d{4}-\d{2}$/.test(m);
 const num = (f: FormData, k: string) => Math.max(0, Math.round(Number(f.get(k)) || 0));
 
 export async function addAdvance(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireBusiness();
+  if (!(await canSeePrivate(me))) return { error: "Only the owner, or people they allow, can do this." };
   const month = String(f.get("month"));
   const amount = num(f, "amount");
   if (!okMonth(month) || !amount) return { error: "Pick a staff member and enter an amount." };
@@ -21,13 +25,15 @@ export async function addAdvance(_: ActionState, f: FormData): Promise<ActionSta
 }
 
 export async function deleteAdvance(f: FormData) {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireBusiness();
+  if (!(await canSeePrivate(me))) return;
   await requireSql()`DELETE FROM salary_advances WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
   revalidatePath("/app", "layout");
 }
 
 export async function paySalary(f: FormData) {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireBusiness();
+  if (!(await canSeePrivate(me))) return;
   const month = String(f.get("month"));
   if (!okMonth(month)) return;
   const staffId = Number(f.get("staff_id"));
@@ -40,11 +46,13 @@ export async function paySalary(f: FormData) {
     VALUES (${biz.id}, ${staffId}, ${month}, ${row.earned}, ${bonus}, ${deductions}, ${row.advance}, ${amount}, ${mode}, ${todayIST()}::date)
     ON CONFLICT (staff_id, month) DO UPDATE SET gross = excluded.gross, bonus = excluded.bonus, deductions = excluded.deductions,
       advances = excluded.advances, amount = excluded.amount, mode = excluded.mode, paid_on = excluded.paid_on`;
+  await notice(biz.id, staffId, "receipt", "Salary slip ready", `${monthName(month)}, ${rupees(amount)}`, `/staff/salary/${month}`);
   revalidatePath("/app", "layout");
 }
 
 export async function undoPay(f: FormData) {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireBusiness();
+  if (!(await canSeePrivate(me))) return;
   await requireSql()`DELETE FROM salary_payments WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
   revalidatePath("/app", "layout");
 }

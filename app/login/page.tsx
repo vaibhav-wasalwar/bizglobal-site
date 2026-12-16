@@ -11,7 +11,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   const me = await currentUser().catch(() => null);
   if (me) redirect("/account");
   const { tab } = await searchParams;
-  const initial = tab === "customer" || tab === "team" ? tab : "business";
+  const initial = tab === "customer" || tab === "team" || tab === "staff" ? tab : "business";
   return (
     <AuthShell>
       <h1>Login</h1>

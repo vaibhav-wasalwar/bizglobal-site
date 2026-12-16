@@ -1,0 +1,69 @@
+/* Sales report (/app/sales). Colours come from the dashboard theme variables. */
+.sl-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 18px; }
+.sl-nav { display: flex; align-items: center; gap: 10px; }
+.sl-nav b { color: var(--a-hi); min-width: 150px; text-align: center; }
+.sl-off { opacity: .35; cursor: default; }
+.sl-pick { display: flex; gap: 8px; margin-left: auto; }
+.app-main .sl-pick input { width: auto; padding: 5px 10px; font-size: 14px; }
+.sl-up { color: var(--a-okf); }
+.sl-down { color: var(--a-erf); }
+.sl-gap { margin-bottom: 18px; }
+.sl-sub { font-size: 14px; margin: -8px 0 12px; }
+.sl-none { text-align: center; padding: 48px 20px; }
+.sl-none b { color: var(--a-hi); font-size: 1.1rem; }
+.sl-none p { margin: 6px 0 0; }
+.sl-scroll { overflow-x: auto; }
+.sl-chart { display: flex; min-width: 560px; padding-top: 30px; }
+.sl-col { flex: 1; min-width: 0; display: block; text-align: center; border-radius: 8px; outline-offset: -2px; }
+.sl-plot { display: flex; justify-content: center; align-items: flex-end; height: 190px; border-bottom: 1px solid var(--bd); position: relative; }
+.sl-plot i { display: block; width: calc(100% - 6px); max-width: 44px; background: var(--a-bar); border-radius: 4px 4px 0 0; }
+.sl-plot i.on { background: var(--acc); }
+.sl-plot i { position: relative; }
+.sl-plot i[data-max]::before { content: attr(data-max); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--a-tx); white-space: nowrap; }
+.sl-col:hover .sl-plot, .sl-col:focus-visible .sl-plot { background: var(--a-hov); }
+.sl-x { display: block; font-size: 12.5px; color: var(--mu); margin-top: 6px; white-space: nowrap; }
+.sl-chart.many .sl-plot i { width: calc(100% - 4px); }
+.sl-tip { display: none; position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 2; background: #000; color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+.sl-col:hover .sl-tip, .sl-col:focus-visible .sl-tip { display: block; }
+.sl-col:first-child .sl-tip, .sl-col:nth-child(2) .sl-tip, .sl-col:nth-child(3) .sl-tip { left: 0; transform: none; }
+.sl-col:last-child .sl-tip, .sl-col:nth-last-child(2) .sl-tip, .sl-col:nth-last-child(3) .sl-tip { left: auto; right: 0; transform: none; }
+.sl-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; margin-bottom: 18px; }
+.sl-two > * { min-width: 0; }
+.sl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 13px; }
+.sl-row { display: flex; align-items: baseline; gap: 12px; font-size: 15px; }
+.sl-name { flex: 1; min-width: 0; color: var(--a-tx); overflow-wrap: anywhere; }
+.sl-row b { color: var(--a-hi); white-space: nowrap; }
+.sl-row .muted { font-size: 13.5px; min-width: 62px; text-align: right; white-space: nowrap; }
+.sl-meter { height: 6px; border-radius: 4px; background: var(--a-chip); margin-top: 5px; overflow: hidden; }
+.sl-meter i { display: block; height: 100%; background: var(--acc); border-radius: 4px; }
+.sl-zero { background: var(--panel2); border: 1px solid var(--bd); border-radius: 12px; padding: 12px 14px; margin-bottom: 20px; font-size: 14.5px; }
+.sl-zero summary, .sl-all summary { cursor: pointer; color: var(--a-hi); }
+.sl-zero ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; }
+.sl-zero li { background: var(--a-chip); color: var(--a-tx); border-radius: 999px; padding: 3px 10px; font-size: 13.5px; }
+.sl-all summary { font-weight: 700; }
+.sl-show { float: right; color: var(--mu); font-size: 13.5px; font-weight: 600; }
+.sl-show::after { content: "Show ▾"; }
+details[open] > summary .sl-show::after { content: "Hide ▴"; }
+.sl-all table { margin-top: 14px; }
+.app-main .sl-all .r { text-align: right; font-variant-numeric: tabular-nums; }
+.sl-profit { margin-bottom: 18px; }
+.sl-profit dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 0 0 12px; }
+.sl-profit dt { color: var(--mu); font-size: 14px; }
+.sl-profit dd { margin: 2px 0 0; font-size: 1.5rem; font-weight: 800; color: var(--a-hi); }
+.sl-profit dd.sl-up, .sl-made .sl-up { color: var(--a-okf); }
+.sl-profit dd.sl-down, .sl-made .sl-down { color: var(--a-erf); }
+.sl-profit dd small { font-size: 14px; font-weight: 600; margin-left: 8px; white-space: nowrap; }
+.sl-profit p { margin: 6px 0 0; font-size: 13.5px; }
+.sl-made { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 13.5px; margin-top: 2px; }
+.app-main .sl-all :is(th, td) { white-space: nowrap; }
+@media (max-width: 600px) { .sl-profit dl { grid-template-columns: 1fr 1fr; } .sl-profit dl > div:last-child { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .sl-two { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { .sl-pick { margin-left: 0; } .sl-nav b { min-width: 0; } }
+/* Phones: fit the whole chart on screen and label fewer bars, so the evening hours are never hidden */
+@media (max-width: 700px) {
+  .sl-chart { min-width: 0; }
+  .sl-plot i { width: calc(100% - 3px); }
+  .sl-x { display: flex; justify-content: center; font-size: 11.5px; }
+  .sl-col:first-child .sl-x { justify-content: flex-start; }
+  .sl-chart.hrs .sl-col:not(:nth-child(3n+1)) .sl-x, .sl-chart.many .sl-col:not(:nth-child(5n+1)) .sl-x { visibility: hidden; }
+}

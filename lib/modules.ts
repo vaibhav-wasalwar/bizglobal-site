@@ -3,10 +3,11 @@
 export const BIZ_MODULES = [
   { key: "customers", label: "Customers & visits", paths: ["/app/customers", "/app/visit"] },
   { key: "reviews", label: "Reviews & feedback", paths: ["/app/reviews"] },
-  { key: "pos", label: "POS & billing", paths: ["/app/pos"] },
+  { key: "pos", label: "POS & billing", paths: ["/app/pos", "/app/sales"] },
   { key: "orders", label: "Orders / KOT", paths: ["/app/orders"] },
   { key: "qr_menu", label: "QR menu", paths: ["/app/qr-menu"] },
-  { key: "staff", label: "Staff & attendance", paths: ["/app/staff"] },
+  { key: "inventory", label: "Inventory", paths: ["/app/inventory"] },
+  { key: "staff", label: "Staff & attendance", paths: ["/app/staff", "/app/requests"] },
   { key: "salary", label: "Salary", paths: ["/app/salary"] },
   { key: "offers", label: "Offers & coupons", paths: ["/app/offers"] },
   { key: "loyalty", label: "Loyalty card", paths: ["/app/loyalty"] },

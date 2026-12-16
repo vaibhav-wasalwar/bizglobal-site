@@ -42,3 +42,6 @@ export async function sendResetLink(email: string, link: string): Promise<void> 
 
 /** Show the code/link on screen when no WhatsApp provider is set up: always in development, and in production only if SHOW_TEST_CODES=1 (local testing; never set this on the live site). */
 export const exposeDevSecrets = () => !whatsappConfigured() && (process.env.NODE_ENV !== "production" || process.env.SHOW_TEST_CODES === "1");
+
+/** QR menu orders need a phone code only when a code can actually reach the guest (WhatsApp connected), or on screen while testing. */
+export const orderOtpOn = () => whatsappConfigured() || exposeDevSecrets();

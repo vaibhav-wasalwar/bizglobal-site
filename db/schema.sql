@@ -210,6 +210,11 @@ CREATE INDEX IF NOT EXISTS menu_items_biz_idx ON menu_items (business_id);
 ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS image_url text NOT NULL DEFAULT '';
 ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS bestseller boolean NOT NULL DEFAULT false;
 ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS egg boolean NOT NULL DEFAULT false;      -- veg=false + egg=true = "Egg"
+-- Dish details on the guest menu
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS spice smallint NOT NULL DEFAULT 0;        -- 0 not spicy, 1 mild, 2 medium, 3 very spicy
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS jain text NOT NULL DEFAULT '';            -- yes | option (on request) | no | '' = not set
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS ingredients text NOT NULL DEFAULT '';
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS info_checked boolean NOT NULL DEFAULT true; -- false = details were suggested, staff haven't checked them yet
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS menu_ordering boolean NOT NULL DEFAULT true;  -- guests can order from the table
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS menu_show_prices boolean NOT NULL DEFAULT true;
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS menu_footer text NOT NULL DEFAULT '';
@@ -265,6 +270,9 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS orders_biz_idx ON orders (business_id, status, created_at DESC);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS bill_group text;          -- QR orders with the same value go on one bill
+ALTER TABLE dining_tables ADD COLUMN IF NOT EXISTS lock_phone text;   -- staff let this number order on an occupied table ("Change number")
+ALTER TABLE dining_tables ADD COLUMN IF NOT EXISTS lock_at timestamptz;
 CREATE TABLE IF NOT EXISTS order_items (
   id       bigserial PRIMARY KEY,
   order_id bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -464,6 +472,13 @@ ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS review_time timestamptz;
 ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS reply_time timestamptz;
 ALTER TABLE google_reviews ADD COLUMN IF NOT EXISTS posted boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS google_reviews_rid_idx ON google_reviews (business_id, review_id) WHERE review_id IS NOT NULL;
+-- Google auto-reply with AI (2026-12-14): reply_style ai = Gemini writes each reply, template = the owner's templates.
+-- auto_low: also post 1–2★ replies without the owner checking (otherwise they're saved as drafts).
+ALTER TABLE google_settings ADD COLUMN IF NOT EXISTS reply_style text NOT NULL DEFAULT 'ai';
+ALTER TABLE google_settings ADD COLUMN IF NOT EXISTS auto_low boolean;
+UPDATE google_settings SET auto_low = (reply_low <> '') WHERE auto_low IS NULL;  -- a 1–2★ template used to mean "post it"
+ALTER TABLE google_settings ALTER COLUMN auto_low SET DEFAULT false;
+ALTER TABLE google_settings ALTER COLUMN auto_low SET NOT NULL;
 
 -- ===== BizGlobal team panel · module 1: roles, permissions, login security, audit log (2026-12-11) =====
 -- Team roles: admin (super admin) / manager / sales / support. Old "member" logins become "sales".
@@ -577,3 +592,316 @@ WITH ins AS (
   RETURNING id, demo_id
 )
 UPDATE demo_requests d SET lead_id = ins.id FROM ins WHERE d.id = ins.demo_id;
+
+-- ===== BizGlobal team panel · module 5: plans & payments, support tickets =====
+-- One row per business once the team records its first payment: the plan it pays for and how long it is paid up to.
+CREATE TABLE IF NOT EXISTS subscriptions (
+  business_id  bigint PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+  plan_id      integer REFERENCES plans(id) ON DELETE SET NULL,
+  cycle        text NOT NULL DEFAULT 'monthly',   -- monthly / yearly
+  price        integer NOT NULL DEFAULT 0,        -- ₹ per cycle actually charged (after discount)
+  period_start date,
+  period_end   date,                              -- paid up to and including this day
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE SEQUENCE IF NOT EXISTS payment_receipt_seq;
+CREATE TABLE IF NOT EXISTS payments (
+  id               bigserial PRIMARY KEY,
+  receipt_no       text UNIQUE NOT NULL DEFAULT ('BG-R-' || lpad(nextval('payment_receipt_seq')::text, 4, '0')),
+  business_id      bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  plan_id          integer REFERENCES plans(id) ON DELETE SET NULL,
+  cycle            text NOT NULL DEFAULT 'monthly',
+  list_price       integer NOT NULL DEFAULT 0,
+  discount         integer NOT NULL DEFAULT 0,
+  amount           integer NOT NULL,               -- ₹ received
+  mode             text NOT NULL DEFAULT 'upi',    -- upi / cash / bank / cheque / other
+  reference        text NOT NULL DEFAULT '',
+  paid_on          date NOT NULL,
+  period_start     date NOT NULL,
+  period_end       date NOT NULL,
+  note             text NOT NULL DEFAULT '',
+  recorded_by      bigint REFERENCES users(id) ON DELETE SET NULL,
+  recorded_by_name text NOT NULL DEFAULT '',
+  status           text NOT NULL DEFAULT 'recorded', -- recorded / void (never deleted)
+  void_reason      text NOT NULL DEFAULT '',
+  voided_by_name   text NOT NULL DEFAULT '',
+  voided_at        timestamptz,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS payments_biz_idx ON payments (business_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS payments_paid_idx ON payments (paid_on);
+
+CREATE SEQUENCE IF NOT EXISTS ticket_no_seq;
+CREATE TABLE IF NOT EXISTS tickets (
+  id             bigserial PRIMARY KEY,
+  number         text UNIQUE NOT NULL DEFAULT ('T-' || lpad(nextval('ticket_no_seq')::text, 4, '0')),
+  business_id    bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  raised_by      bigint REFERENCES users(id) ON DELETE SET NULL,
+  raised_by_name text NOT NULL DEFAULT '',
+  source         text NOT NULL DEFAULT 'business',  -- business (Help page) / team (logged after a call)
+  category       text NOT NULL DEFAULT 'other',
+  subject        text NOT NULL,
+  priority       text NOT NULL DEFAULT 'normal',    -- urgent / normal / low
+  status         text NOT NULL DEFAULT 'open',      -- open / in_progress / waiting / solved
+  assigned_to    bigint REFERENCES users(id) ON DELETE SET NULL,
+  last_from      text NOT NULL DEFAULT 'business',  -- who wrote last: business / team
+  reply_due_at   timestamptz,                       -- when the team should answer the business's last message
+  first_reply_at timestamptz,
+  solved_at      timestamptz,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tickets_status_idx ON tickets (status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS tickets_biz_idx ON tickets (business_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS ticket_messages (
+  id          bigserial PRIMARY KEY,
+  ticket_id   bigint NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  author_kind text NOT NULL,                        -- business / team
+  author_id   bigint REFERENCES users(id) ON DELETE SET NULL,
+  author_name text NOT NULL DEFAULT '',
+  body        text NOT NULL,
+  internal    boolean NOT NULL DEFAULT false,       -- team-only note, never shown to the business
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ticket_messages_ticket_idx ON ticket_messages (ticket_id, created_at);
+-- QR standee design (logo + brand colours + tagline + call-to-action), one row per business
+CREATE TABLE IF NOT EXISTS qr_standee (
+  business_id bigint PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+  settings    jsonb NOT NULL DEFAULT '{}'::jsonb,  -- primary, accent, plate, auto, show_name, tagline, cta_menu, cta_review, menu_logo
+  logo        text NOT NULL DEFAULT '',            -- small PNG/WebP data URL, resized in the browser
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- ===== Staff profiles: joining date, salary history, required documents =====
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS joined_on date;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS left_on date;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS staff_private boolean NOT NULL DEFAULT false; -- the owner lets this login see staff salaries and documents
+
+CREATE TABLE IF NOT EXISTS staff_salary_history (
+  id              bigserial PRIMARY KEY,
+  business_id     bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  staff_id        bigint NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  monthly_salary  integer NOT NULL CHECK (monthly_salary >= 0),
+  effective_from  date NOT NULL,
+  reason          text NOT NULL DEFAULT '',
+  changed_by      bigint REFERENCES users(id) ON DELETE SET NULL,
+  changed_by_name text NOT NULL DEFAULT '',
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (staff_id, effective_from)
+);
+-- Starting row for staff added before salary history existed
+INSERT INTO staff_salary_history (business_id, staff_id, monthly_salary, effective_from, reason)
+  SELECT s.business_id, s.id, s.monthly_salary, (s.created_at AT TIME ZONE 'Asia/Kolkata')::date, 'Starting salary' FROM staff s
+  WHERE s.monthly_salary > 0 AND NOT EXISTS (SELECT 1 FROM staff_salary_history h WHERE h.staff_id = s.id);
+-- Salary edited by an older version of the app that didn't write history: record it from today
+INSERT INTO staff_salary_history (business_id, staff_id, monthly_salary, effective_from, reason)
+  SELECT s.business_id, s.id, s.monthly_salary, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'Salary updated' FROM staff s
+  WHERE s.monthly_salary <> (SELECT h.monthly_salary FROM staff_salary_history h WHERE h.staff_id = s.id ORDER BY h.effective_from DESC LIMIT 1)
+  ON CONFLICT (staff_id, effective_from) DO UPDATE SET monthly_salary = excluded.monthly_salary;
+
+-- Each business's own list of documents it collects from staff
+CREATE TABLE IF NOT EXISTS staff_doc_types (
+  id          bigserial PRIMARY KEY,
+  business_id bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  name        text NOT NULL,
+  required    boolean NOT NULL DEFAULT true,
+  active      boolean NOT NULL DEFAULT true,   -- false = taken off the list
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS staff_doc_types_name_uq ON staff_doc_types (business_id, lower(name));
+
+CREATE TABLE IF NOT EXISTS staff_documents (
+  id               uuid PRIMARY KEY,
+  business_id      bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  staff_id         bigint NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  doc_type_id      bigint NOT NULL REFERENCES staff_doc_types(id) ON DELETE CASCADE,
+  file_name        text NOT NULL,
+  mime             text NOT NULL,
+  size_bytes       integer NOT NULL,
+  storage          text NOT NULL,                  -- 'r2' (private bucket, key = file_key) / 'db' (staff_document_files)
+  file_key         text NOT NULL DEFAULT '',
+  status           text NOT NULL DEFAULT 'current', -- current / replaced / deleted (the file itself is removed, this row stays as a record)
+  uploaded_by      bigint REFERENCES users(id) ON DELETE SET NULL,
+  uploaded_by_name text NOT NULL DEFAULT '',
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS staff_documents_current_uq ON staff_documents (staff_id, doc_type_id) WHERE status = 'current';
+CREATE TABLE IF NOT EXISTS staff_document_files (  -- used until a private bucket is connected
+  document_id uuid PRIMARY KEY REFERENCES staff_documents(id) ON DELETE CASCADE,
+  data        bytea NOT NULL
+);
+CREATE TABLE IF NOT EXISTS staff_document_log (    -- who opened, uploaded or deleted which document
+  id          bigserial PRIMARY KEY,
+  business_id bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  staff_id    bigint NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  doc_name    text NOT NULL,
+  action      text NOT NULL,                       -- viewed / downloaded / uploaded / replaced / deleted
+  user_id     bigint REFERENCES users(id) ON DELETE SET NULL,
+  user_name   text NOT NULL DEFAULT '',
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_document_log_staff_idx ON staff_document_log (staff_id, created_at DESC);
+
+-- ===== Inventory: stock items, purchases, batches, recipes, stock ledger =====
+-- Only new tables: nothing that already exists is changed. Quantities are always grams, millilitres or pieces.
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id               bigserial PRIMARY KEY,
+  business_id      bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  name             text NOT NULL,
+  unit             text NOT NULL CHECK (unit IN ('g', 'ml', 'pcs')),
+  low_level        numeric(14,3) NOT NULL DEFAULT 0,      -- 0 = no low-stock alert
+  shelf_life_hours integer,                               -- NULL = doesn't expire
+  cost             numeric(16,6) NOT NULL DEFAULT 0,      -- latest ₹ per g / ml / piece
+  started_at       timestamptz,                           -- first time stock was entered; bills before this don't reduce it
+  counted_at       timestamptz,
+  active           boolean NOT NULL DEFAULT true,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_name_uq ON inventory_items (business_id, lower(name)) WHERE active;
+
+CREATE TABLE IF NOT EXISTS stock_purchases (
+  id           bigserial PRIMARY KEY,
+  business_id  bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  supplier     text NOT NULL DEFAULT '',
+  bill_no      text NOT NULL DEFAULT '',
+  purchased_on date NOT NULL,
+  total        numeric(12,2) NOT NULL DEFAULT 0,
+  expense_id   bigint REFERENCES expenses(id) ON DELETE SET NULL,  -- when also added to Accounts & GST
+  status       text NOT NULL DEFAULT 'saved',                      -- saved / cancelled
+  created_by   bigint REFERENCES users(id) ON DELETE SET NULL,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS stock_purchases_biz_idx ON stock_purchases (business_id, purchased_on DESC);
+
+-- One row per lot bought. Each item also has one 'loose' row: it goes below zero when more is sold than the stock entered.
+CREATE TABLE IF NOT EXISTS stock_batches (
+  id          bigserial PRIMARY KEY,
+  business_id bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  item_id     bigint NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  purchase_id bigint REFERENCES stock_purchases(id) ON DELETE SET NULL,
+  qty         numeric(14,3) NOT NULL DEFAULT 0,
+  qty_left    numeric(14,3) NOT NULL DEFAULT 0,
+  unit_cost   numeric(16,6) NOT NULL DEFAULT 0,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz,
+  status      text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'used', 'expired', 'void', 'loose'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS stock_batches_loose_uq ON stock_batches (item_id) WHERE status = 'loose';
+CREATE INDEX IF NOT EXISTS stock_batches_live_idx ON stock_batches (business_id, item_id) WHERE status IN ('open', 'loose');
+
+CREATE TABLE IF NOT EXISTS recipe_lines (
+  id           bigserial PRIMARY KEY,
+  business_id  bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  menu_item_id bigint NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+  item_id      bigint NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  qty          numeric(14,3) NOT NULL CHECK (qty > 0),    -- for one dish
+  UNIQUE (menu_item_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS recipe_lines_biz_idx ON recipe_lines (business_id);
+
+-- Every change to stock, in and out. Stock in hand = the total of an item's rows. Rows are only ever added.
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id          bigserial PRIMARY KEY,
+  business_id bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  item_id     bigint NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  batch_id    bigint REFERENCES stock_batches(id) ON DELETE SET NULL,
+  kind        text NOT NULL CHECK (kind IN ('opening', 'purchase', 'sale', 'waste', 'count')),
+  qty         numeric(14,3) NOT NULL,                     -- + in, - out
+  cost        numeric(14,4) NOT NULL DEFAULT 0,           -- ₹, same sign as qty
+  reason      text NOT NULL DEFAULT '',
+  ref         uuid,                                       -- ties together the rows of one entry, so it can be undone
+  bill_id     bigint REFERENCES bills(id) ON DELETE SET NULL,
+  created_by  bigint REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS stock_moves_item_idx ON stock_moves (item_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS stock_moves_biz_idx ON stock_moves (business_id, kind, created_at DESC);
+CREATE INDEX IF NOT EXISTS stock_moves_bill_idx ON stock_moves (bill_id) WHERE bill_id IS NOT NULL;
+-- What the item list shows: code, group and a small photo
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS code text NOT NULL DEFAULT '';
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS item_group text NOT NULL DEFAULT '';
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS photo text NOT NULL DEFAULT '';  -- small data: image; '' = picture picked from the name
+
+
+-- ===== Staff portal: staff app login, invites, requests, notices =====
+-- Only new tables, and new columns that are empty for everything that already exists. Safe to run again.
+CREATE TABLE IF NOT EXISTS staff_logins (          -- one per mobile number, also when the person works at two businesses
+  id              bigserial PRIMARY KEY,
+  phone           text NOT NULL UNIQUE,            -- digits with country code
+  pin_hash        text,
+  verified_at     timestamptz,                     -- the number was proved with a code (an owner's invite alone doesn't prove it)
+  failed_tries    integer NOT NULL DEFAULT 0,
+  locked_until    timestamptz,
+  session_version integer NOT NULL DEFAULT 1,      -- +1 signs the person out everywhere
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  last_seen_at    timestamptz
+);
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS login_id bigint REFERENCES staff_logins(id) ON DELETE SET NULL;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS app_off boolean NOT NULL DEFAULT false;        -- the owner switched the staff app off for this person
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS address text NOT NULL DEFAULT '';
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS emergency_name text NOT NULL DEFAULT '';
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS emergency_phone text NOT NULL DEFAULT '';
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_enc text NOT NULL DEFAULT '';             -- account number, encrypted (lib/secret-box.ts)
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_last4 text NOT NULL DEFAULT '';
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_ifsc text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS staff_phone_idx ON staff (phone) WHERE phone <> '';
+CREATE INDEX IF NOT EXISTS staff_login_idx ON staff (login_id) WHERE login_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS staff_invites (
+  token_hash  text PRIMARY KEY,
+  business_id bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  staff_id    bigint NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  created_by  bigint REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz NOT NULL,
+  used_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS staff_invites_staff_idx ON staff_invites (staff_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS staff_requests (
+  id              bigserial PRIMARY KEY,
+  business_id     bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  staff_id        bigint NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  kind            text NOT NULL CHECK (kind IN ('leave', 'half_day', 'advance', 'correction', 'profile', 'other')),
+  from_date       date,
+  to_date         date,
+  amount          integer,
+  details         jsonb NOT NULL DEFAULT '{}',     -- leave: paid; half_day: half; correction: in, out; profile: the new values; advance: how it was paid
+  reason          text NOT NULL DEFAULT '',
+  status          text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+  decision_id     uuid,                            -- set by the one decision that won, so an approval is never applied twice
+  decided_by      bigint REFERENCES users(id) ON DELETE SET NULL,
+  decided_by_name text NOT NULL DEFAULT '',
+  decided_at      timestamptz,
+  decision_note   text NOT NULL DEFAULT '',
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_requests_biz_idx ON staff_requests (business_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS staff_requests_staff_idx ON staff_requests (staff_id, created_at DESC);
+
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS check_out text;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS request_id bigint REFERENCES staff_requests(id) ON DELETE SET NULL;  -- the approved request that set this day
+ALTER TABLE salary_advances ADD COLUMN IF NOT EXISTS request_id bigint REFERENCES staff_requests(id) ON DELETE SET NULL;
+
+ALTER TABLE staff_documents ADD COLUMN IF NOT EXISTS check_status text NOT NULL DEFAULT '';   -- '' added by the owner / check = sent by staff, waiting / ok / again = owner asked for a new one
+ALTER TABLE staff_documents ADD COLUMN IF NOT EXISTS check_note text NOT NULL DEFAULT '';
+ALTER TABLE staff_documents ADD COLUMN IF NOT EXISTS checked_by_name text NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS staff_portal_settings (
+  business_id bigint PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+  settings    jsonb NOT NULL DEFAULT '{}',         -- see PortalSettings in lib/portal.ts; anything missing uses the standard rule
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS staff_notices (         -- what the bell in the staff app shows
+  id          bigserial PRIMARY KEY,
+  business_id bigint NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  staff_id    bigint NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  icon        text NOT NULL DEFAULT 'bell',
+  title       text NOT NULL,
+  body        text NOT NULL DEFAULT '',
+  href        text NOT NULL DEFAULT '/staff',
+  read_at     timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_notices_staff_idx ON staff_notices (staff_id, created_at DESC);

@@ -10,12 +10,13 @@ type Totals = { subtotal: number; discount: number; taxable: number; gst: number
 type Bill = { id: number; bill_no: number; customer_name: string; phone: string; table_name: string; total: string; payment_mode: string; status: string; created_at: string };
 type BillList = { bills: Bill[]; totals: { count: number; total: number; gst: number; byMode: Record<string, number> } };
 export type OpenOrder = {
-  id: number; table_name: string; customer_name: string; phone: string; note: string; source: string; status: string; total: string; created_at: string;
+  id: number; table_name: string; customer_name: string; phone: string; note: string; source: string; status: string; total: string; created_at: string; bill_group?: string | null;
   items: { item_id: number | null; name: string; price: string | number; qty: number }[];
 };
 type Kind = "table" | "takeaway" | "delivery";
 type Ticket = { label: string; kind: Kind };
 type Editing = { id: number; bill_no: number; coupon: string; reward: boolean; points: number };
+type Group = { key: string; orders: OpenOrder[]; name: string; phone: string; total: number };
 type Kot = { label: string; time: string; lines: Line[]; no: number };
 type Loy = { on: boolean; mode: string; needed: number; pointValue: number; customer: string | null; balance: { stamps: number; points: number } | null; stampsEarned: number; pointsEarned: number; pointsRedeemed: number; redeemed: boolean };
 
@@ -26,6 +27,16 @@ const BLANK_FORM = { payment_mode: "cash", phone: "", name: "", coupon: "", extr
 const mins = (d: string) => Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 60000));
 const kindOf = (label: string, tables: string[]): Kind => (tables.includes(label) ? "table" : /^delivery/i.test(label) ? "delivery" : "takeaway");
 const shownLabel = (label: string, tables: string[]) => (!label ? "Counter" : tables.includes(label) ? `Table ${label.replace(/^table\s*/i, "")}` : label);
+const linesOf = (orders: OpenOrder[]) => {
+  const m = new Map<string, Line>();
+  for (const o of orders) for (const i of o.items) {
+    const k = `${i.item_id ?? i.name}|${Number(i.price)}`;
+    const ex = m.get(k);
+    if (ex) ex.qty += Number(i.qty);
+    else m.set(k, { key: `s${k}`, id: i.item_id ?? undefined, name: i.name, price: Number(i.price), qty: Number(i.qty), gst_rate: 0 });
+  }
+  return [...m.values()];
+};
 const whoOf = (b: Bill) => b.customer_name || (b.phone ? `+${b.phone}` : b.table_name ? (/^(takeaway|delivery)/i.test(b.table_name) ? b.table_name : `Table ${b.table_name}`) : "Walk-in");
 
 async function api<T>(url: string, body?: unknown): Promise<T & { error?: string }> {
@@ -52,6 +63,13 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [billOpen, setBillOpen] = useState(false);
+  // Which sent orders (and the new items) go on the bill being made. null = everything on the table.
+  const [pick, setPick] = useState<{ ids: number[]; cart: boolean } | null>(null);
+  const [saveErr, setSaveErr] = useState("");
+  const [dlg, setDlg] = useState<"" | "free" | "number">("");
+  const [dlgErr, setDlgErr] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [cancelOrderId, setCancelOrderId] = useState<number | null>(null);
   const [day, setDay] = useState(today);
   const [bills, setBills] = useState<BillList | null>(null);
   const [todayStats, setTodayStats] = useState<BillList | null>(null);
@@ -69,16 +87,20 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
 
   // Orders already sent to the kitchen (KOT) for the open ticket.
   const sent = useMemo(() => (ticket && !editing ? orders.filter((o) => o.table_name === ticket.label) : []), [orders, ticket, editing]);
-  const sentLines = useMemo(() => {
-    const m = new Map<string, Line>();
-    for (const o of sent) for (const i of o.items) {
-      const k = `${i.item_id ?? i.name}|${Number(i.price)}`;
-      const ex = m.get(k);
-      if (ex) ex.qty += Number(i.qty);
-      else m.set(k, { key: `s${k}`, id: i.item_id ?? undefined, name: i.name, price: Number(i.price), qty: Number(i.qty), gst_rate: 0 });
+  // One group per bill: guests pick "one bill" or "separate" when they order again. Staff orders form their own group.
+  const groups = useMemo(() => {
+    const m = new Map<string, Group>();
+    for (const o of [...sent].sort((a, b) => Number(a.id) - Number(b.id))) {
+      const k = o.bill_group || "";
+      const g = m.get(k) || { key: k, orders: [], name: "", phone: "", total: 0 };
+      g.orders.push(o);
+      g.name ||= o.customer_name; g.phone ||= o.phone; g.total += Number(o.total);
+      m.set(k, g);
     }
     return [...m.values()];
   }, [sent]);
+  const picked = useMemo(() => (pick ? sent.filter((o) => pick.ids.includes(Number(o.id))) : sent), [sent, pick]);
+  const billCart = useMemo(() => (pick && !pick.cart && !editing ? [] : cart), [pick, cart, editing]);
 
   const refreshOrders = useCallback(async () => {
     const r = await api<{ orders: OpenOrder[] }>("/api/biz/orders");
@@ -113,12 +135,12 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
     return () => window.removeEventListener("keydown", k);
   }, [view]);
 
-  const billLines = useMemo(() => [...sentLines, ...cart], [sentLines, cart]);
+  const billLines = useMemo(() => [...linesOf(picked), ...billCart], [picked, billCart]);
   const payload = useMemo(() => ({
     items: billLines.map((l) => (l.id ? { id: l.id, qty: l.qty, price: l.price } : { name: l.name, price: l.price, qty: l.qty, gst_rate: l.gst_rate ?? 0 })),
     ...form, table_name: ticket?.label ?? "", extra_discount: Number(form.extra_discount) || 0, redeem_points: Number(form.redeem_points) || 0,
-    order_ids: sent.map((o) => o.id),
-  }), [billLines, form, ticket, sent]);
+    order_ids: picked.map((o) => Number(o.id)),
+  }), [billLines, form, ticket, picked]);
 
   useEffect(() => {
     if (!billLines.length) { setTotals(EMPTY); setErr(""); setLoy(null); return; }
@@ -130,7 +152,7 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
   }, [payload, billLines.length, editing]);
 
   function open(t: Ticket) {
-    setEditing(null); setTicket(t); setMsg(""); setErr(""); setQ(""); setCat(0); setCust(null);
+    setEditing(null); setTicket(t); setPick(null); setSaveErr(""); setMsg(""); setErr(""); setQ(""); setCat(0); setCust(null);
     const o = orders.find((x) => x.table_name === t.label);
     setForm({ ...BLANK_FORM, phone: o?.phone || "", name: o?.customer_name || "" });
     setView("order");
@@ -142,7 +164,7 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
     while (used.has(`${word} ${n}`)) n++;
     open({ label: `${word} ${n}`, kind });
   }
-  function backToTables() { setEditing(null); setTicket(null); setBillOpen(false); setView("tables"); setErr(""); refreshOrders(); }
+  function backToTables() { setEditing(null); setTicket(null); setBillOpen(false); setPick(null); setSaveErr(""); setDlg(""); setView("tables"); setErr(""); refreshOrders(); }
 
   const shown = items.filter((i) => (!cat || i.category_id === cat) && i.name.toLowerCase().includes(q.toLowerCase()));
   const add = (i: Item) => {
@@ -178,15 +200,45 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
     refreshOrders();
   }
 
+  /** Opens the bill window for one group, or for everything on the table. */
+  function openBill(g?: Group) {
+    setSaveErr("");
+    setPick({ ids: (g ? g.orders : sent).map((o) => Number(o.id)), cart: !g || groups.length === 1 });
+    if (g) setForm((f) => (f.phone === g.phone ? { ...f, name: f.name || g.name } : { ...BLANK_FORM, payment_mode: f.payment_mode, phone: g.phone, name: g.name }));
+    setBillOpen(true);
+  }
+  function closeBill() { setBillOpen(false); setPick(null); setSaveErr(""); }
+  const togglePick = (id: number) => setPick((p) => p && { ...p, ids: p.ids.includes(id) ? p.ids.filter((x) => x !== id) : [...p.ids, id] });
+
+  function openDlg(d: "free" | "number") { setDlgErr(""); setNewPhone(""); setCancelOrderId(null); setDlg(d); refreshOrders(); }
+  async function tableAction(body: { action: "free" } | { action: "number"; phone: string }) {
+    if (!ticket) return;
+    setBusy(true); setDlgErr("");
+    const r = await api<{ phone?: string }>("/api/biz/tables", { table: ticket.label, ...body });
+    setBusy(false);
+    if (r.error) { setDlgErr(r.error); refreshOrders(); return; }
+    const name = shownLabel(ticket.label, tables);
+    if (body.action === "free") { backToTables(); setMsg(`${name} is free. Anyone can order on it now.`); }
+    else { setDlg(""); setMsg(`+${r.phone} can now order on ${name}.`); }
+  }
+  async function cancelOrder(id: number) {
+    if (cancelOrderId !== id) { setCancelOrderId(id); return; }
+    setCancelOrderId(null); setDlgErr("");
+    const r = await api(`/api/biz/orders/${id}`, { status: "cancelled" });
+    if (r.error) setDlgErr(r.error);
+    refreshOrders();
+  }
+
   async function saveBill(mode?: string) {
     if (!billLines.length) return;
-    setBusy(true); setMsg("");
+    setBusy(true); setMsg(""); setSaveErr("");
     const body = mode ? { ...payload, payment_mode: mode } : payload;
     const r = await api<{ id: number; bill_no: number; reward: string }>(editing ? `/api/biz/bills/${editing.id}` : "/api/biz/bills", body);
     setBusy(false);
-    if (r.error) { setErr(r.error); return; }
+    if (r.error) { setSaveErr(r.error); refreshOrders(); return; }
+    const keepCart = !!pick && !pick.cart && !editing;
     setMsg(`Bill #${r.bill_no} ${editing ? "updated" : "saved"}.${r.reward ? ` ${r.reward}.` : ""}`);
-    setDrafts((d) => ({ ...d, [draftKey]: [] }));
+    if (!keepCart) setDrafts((d) => ({ ...d, [draftKey]: [] }));
     setForm(BLANK_FORM);
     backToTables();
     loadToday();
@@ -197,7 +249,7 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
 
   async function openReceipt(id: number) { setReceipt(await api<ReceiptData>(`/api/biz/bills/${id}`)); }
   async function reopen(b: Bill) {
-    setMsg(""); setErr("");
+    setMsg(""); setErr(""); setPick(null); setSaveErr("");
     const r = await api<{ bill: { id: number; bill_no: number; customer_name: string; phone: string; table_name: string; payment_mode: string; coupon_code: string; extra_discount: number; reward_redeemed: boolean; points_redeemed: number };
       items: { item_id: number | null; name: string; price: number; qty: number; gst_rate: number }[] }>(`/api/biz/bills/${b.id}?edit=1`);
     if (r.error) { setErr(r.error); setMsg(""); return; }
@@ -317,15 +369,29 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
 
           <section className="pos2-cart">
             <h2>{editing ? `Bill #${editing.bill_no} · adding items` : shownLabel(ticket.label, tables)}</h2>
+            {ticket.kind === "table" && !editing && (
+              <div className="pos2-tbl">
+                <button className="app-btn sm" onClick={() => openDlg("number")}>Change number</button>
+                <button className="app-btn sm" onClick={() => openDlg("free")}>Free table</button>
+              </div>
+            )}
+            {msg && <div className="msg ok" style={{ marginBottom: 8 }}>{msg}</div>}
             <div className="pos2-lines">
-              {sentLines.length > 0 && (
-                <>
-                  <h6>SENT TO KITCHEN</h6>
-                  {sentLines.map((l) => (
+              {groups.length > 0 && <h6>SENT TO KITCHEN{groups.length > 1 ? ` · ${groups.length} BILLS` : ""}</h6>}
+              {groups.map((g, n) => (
+                <div key={g.key} className="pg">
+                  <div className="pg-top">
+                    <div>
+                      <b>{g.name || (g.key ? `Bill ${n + 1}` : "Staff orders")}</b>
+                      <small>{[g.phone && `+${g.phone}`, `${g.orders.length} order${g.orders.length > 1 ? "s" : ""}`, rs0(g.total)].filter(Boolean).join(" · ")}</small>
+                    </div>
+                    <button className="app-btn sm pri" disabled={busy} onClick={() => openBill(g)}>Bill</button>
+                  </div>
+                  {linesOf(g.orders).map((l) => (
                     <div key={l.key} className="pl sent"><span>{l.name}</span><span className="q">× {l.qty}</span><b>{rs(l.price * l.qty)}</b></div>
                   ))}
-                </>
-              )}
+                </div>
+              ))}
               {cart.length > 0 && <h6>{editing ? "ITEMS ON THIS BILL" : "NEW"}</h6>}
               {cart.map((l) => (
                 <div key={l.key} className="pl">
@@ -337,7 +403,7 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
                   <b>{rs(l.price * l.qty)}</b>
                 </div>
               ))}
-              {!cart.length && !sentLines.length && <p className="muted pos2-empty">Tap items to add them.</p>}
+              {!cart.length && !sent.length && <p className="muted pos2-empty">Tap items to add them.</p>}
               {cust ? (
                 <div className="pos-custom">
                   <input placeholder="Item name" value={cust.name} autoFocus maxLength={120} onChange={(e) => setCust({ ...cust, name: e.target.value })} />
@@ -354,15 +420,15 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
             <div className="pos2-foot">
               {totals.discount > 0 && <div className="pf-row"><span>Discount</span><span>−{rs(totals.discount)}</span></div>}
               {totals.gst > 0 && <div className="pf-row"><span>{inclusive ? "GST (included)" : "GST"}</span><span>{rs(totals.gst)}</span></div>}
-              <div className="pf-total"><span>Total</span><span>{rs0(shownTotal)}</span></div>
-              {err && <div className="msg err">{err}</div>}
+              <div className="pf-total"><span>{groups.length > 1 ? "Table total" : "Total"}</span><span>{rs0(shownTotal)}</span></div>
+              {(saveErr || err) && !billOpen && <div className="msg err">{saveErr || err}</div>}
               <div className="pf-btns">
                 <button disabled={!cart.length || busy || !!editing} onClick={sendKot} title={editing ? "Not needed when adding to a saved bill" : "Send new items to the kitchen"}>🧾 KOT{newCount && !editing ? ` (${newCount})` : ""}</button>
-                <button disabled={!billLines.length || busy} onClick={() => setBillOpen(true)}>₹ Bill…</button>
+                <button disabled={!billLines.length || busy} onClick={() => openBill()}>{groups.length > 1 ? "₹ Bill all together…" : "₹ Bill…"}</button>
               </div>
-              <button className="pf-cash" disabled={!billLines.length || busy || !!err} onClick={() => saveBill(editing ? undefined : "cash")}>
+              {groups.length < 2 && <button className="pf-cash" disabled={!billLines.length || busy || !!err} onClick={() => saveBill(editing ? undefined : "cash")}>
                 {busy ? "Saving…" : editing ? `✓ Update bill #${editing.bill_no} · ${rs0(shownTotal)}` : `✓ Cash ${rs0(shownTotal)}`}
-              </button>
+              </button>}
             </div>
           </section>
         </div>
@@ -414,9 +480,29 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
       )}
 
       {billOpen && ticket && (
-        <div className="modal-bg" onClick={() => setBillOpen(false)}>
+        <div className="modal-bg" onClick={closeBill}>
           <div className="modal pos2-billmodal" onClick={(e) => e.stopPropagation()}>
             <h2>{editing ? `Update bill #${editing.bill_no}` : `Bill · ${shownLabel(ticket.label, tables)}`}</h2>
+            {!editing && pick && sent.length > 0 && (sent.length > 1 || cart.length > 0) && (
+              <div className="pg-pick">
+                <p className="muted">Orders on this bill. Tick to add, untick to leave for another bill.</p>
+                {groups.flatMap((g) => g.orders).map((o) => (
+                  <label key={o.id} className="check">
+                    <input type="checkbox" checked={pick.ids.includes(Number(o.id))} onChange={() => togglePick(Number(o.id))} />
+                    <span><b>#{o.id}</b> {o.customer_name || (o.source === "qr" ? "Guest" : "Staff")} · {o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</span>
+                    <b>{rs0(Number(o.total))}</b>
+                  </label>
+                ))}
+                {cart.length > 0 && (
+                  <label className="check">
+                    <input type="checkbox" checked={pick.cart} onChange={() => setPick((p) => p && { ...p, cart: !p.cart })} />
+                    <span>New items, not sent yet · {cart.map((l) => `${l.qty}× ${l.name}`).join(", ")}</span>
+                    <b>{rs0(cart.reduce((s, l) => s + l.price * l.qty, 0))}</b>
+                  </label>
+                )}
+                {!billLines.length && <p className="muted">Tick at least one order to make a bill.</p>}
+              </div>
+            )}
             <div className="form" style={{ gap: 10 }}>
               <div className="row">
                 <label>Mobile (for loyalty)<input value={form.phone} onChange={set("phone")} inputMode="tel" placeholder="98xxxxxxxx" disabled={!!editing} /></label>
@@ -443,17 +529,53 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
               <div><span>{inclusive ? "GST (included)" : "GST"}</span><span>{rs(totals.gst)}</span></div>
               <div className="grand"><span>Total</span><span>{rs(totals.total)}</span></div>
             </div>
-            {err && <div className="msg err" style={{ marginTop: 10 }}>{err}</div>}
+            {(saveErr || err) && <div className="msg err" style={{ marginTop: 10 }}>{saveErr || err}</div>}
             <p className="muted" style={{ margin: "14px 0 8px" }}>Paid by</p>
             <div className="pos2-pay">
               {(["cash", "upi", "card", "other"] as const).map((m) => (
-                <button key={m} className={`app-btn${form.payment_mode === m ? " pri" : ""}`} disabled={busy || !!err}
-                  onClick={() => { setForm((f) => ({ ...f, payment_mode: m })); setBillOpen(false); saveBill(m); }}>
+                <button key={m} className={`app-btn${form.payment_mode === m ? " pri" : ""}`} disabled={busy || !!err || !billLines.length}
+                  onClick={() => { setForm((f) => ({ ...f, payment_mode: m })); saveBill(m); }}>
                   {m === "upi" ? "UPI" : m[0].toUpperCase() + m.slice(1)}
                 </button>
               ))}
             </div>
-            <button className="app-btn" style={{ marginTop: 12 }} onClick={() => setBillOpen(false)}>Close</button>
+            <button className="app-btn" style={{ marginTop: 12 }} onClick={closeBill}>Close</button>
+          </div>
+        </div>
+      )}
+
+      {dlg && ticket && (
+        <div className="modal-bg" onClick={() => setDlg("")}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            {dlg === "free" ? (
+              <>
+                <h2>Free {shownLabel(ticket.label, tables)}</h2>
+                {sent.length > 0 ? (
+                  <div className="pg-pick">
+                    <p className="muted">These orders are not paid. Bill or cancel them first, then free the table.</p>
+                    {sent.map((o) => (
+                      <div key={o.id} className="check">
+                        <span><b>#{o.id}</b> {o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</span>
+                        <b>{rs0(Number(o.total))}</b>
+                        <button className="app-btn sm" onClick={() => cancelOrder(Number(o.id))}>{cancelOrderId === Number(o.id) ? "Sure? Cancel order" : "Cancel order"}</button>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="muted">Nothing is unpaid here. Any number will be able to order on this table.</p>}
+              </>
+            ) : (
+              <>
+                <h2>Change number · {shownLabel(ticket.label, tables)}</h2>
+                <p className="muted">Only this number will be able to order from the table QR until the table is paid. Orders already placed stay as they are.</p>
+                <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} inputMode="tel" placeholder="New mobile number" maxLength={15} autoFocus />
+              </>
+            )}
+            {dlgErr && <div className="msg err" style={{ marginTop: 10 }}>{dlgErr}</div>}
+            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+              {dlg === "free" ? <button className="app-btn pri" disabled={busy || sent.length > 0} onClick={() => tableAction({ action: "free" })}>Free table</button>
+                : <button className="app-btn pri" disabled={busy || !newPhone.trim()} onClick={() => tableAction({ action: "number", phone: newPhone })}>Save number</button>}
+              <button className="app-btn" onClick={() => setDlg("")}>Close</button>
+            </div>
           </div>
         </div>
       )}
