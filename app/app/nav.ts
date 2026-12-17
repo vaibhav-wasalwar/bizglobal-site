@@ -12,6 +12,7 @@ export const NAV: { title: string; items: NavItem[] }[] = [
     { href: "/app/qr-menu", label: "QR menu", icon: "utensils" },
     { href: "/app/inventory", label: "Inventory", icon: "box", sub: INVENTORY_TABS },
     { href: "/app/staff", label: "Staff & attendance", icon: "clock" },
+    { href: "/app/transfer", label: "Staff transfer", icon: "swap" },
     { href: "/app/requests", label: "Requests", icon: "send" },
   ] },
   { title: "GROW", items: [

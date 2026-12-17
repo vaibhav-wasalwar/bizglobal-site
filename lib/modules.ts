@@ -7,7 +7,7 @@ export const BIZ_MODULES = [
   { key: "orders", label: "Orders / KOT", paths: ["/app/orders"] },
   { key: "qr_menu", label: "QR menu", paths: ["/app/qr-menu"] },
   { key: "inventory", label: "Inventory", paths: ["/app/inventory"] },
-  { key: "staff", label: "Staff & attendance", paths: ["/app/staff", "/app/requests"] },
+  { key: "staff", label: "Staff & attendance", paths: ["/app/staff", "/app/requests", "/app/transfer"] },
   { key: "salary", label: "Salary", paths: ["/app/salary"] },
   { key: "offers", label: "Offers & coupons", paths: ["/app/offers"] },
   { key: "loyalty", label: "Loyalty card", paths: ["/app/loyalty"] },

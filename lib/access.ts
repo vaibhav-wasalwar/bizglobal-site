@@ -2,7 +2,7 @@
 // No database code here, so the side menu (client) can use it too.
 import { BIZ_MODULES, isOn, moduleForPath, type BizModule } from "./modules";
 
-export type AccessKey = BizModule | "sales";
+export type AccessKey = BizModule | "sales" | "transfer";
 export type Level = "none" | "view" | "full";
 export type Access = Partial<Record<AccessKey, Level>>;
 export const LEVELS: { key: Level; label: string }[] = [{ key: "none", label: "No access" }, { key: "view", label: "View only" }, { key: "full", label: "Full" }];
@@ -18,6 +18,7 @@ export const ACCESS: { key: AccessKey; label: string; note?: string; start: Leve
   { key: "customers", label: "Customers", start: "full" },
   { key: "reviews", label: "Reviews & feedback", start: "full" },
   { key: "staff", label: "Staff & attendance", note: "Full also lets them add staff and answer requests", start: "full" },
+  { key: "transfer", label: "Staff transfer", note: "Full lets them shift staff between all branches", start: "none" },
   { key: "sales", label: "Sales report", start: "none" },
   { key: "accounts", label: "Accounts & GST", start: "none" },
   { key: "salary", label: "Salary", note: "Also staff salaries, ID documents and staff app invites", start: "none" },
@@ -33,8 +34,8 @@ const OWNER_ONLY: Record<string, string> = { settings: "Business settings", team
 export const isAccessKey = (k: unknown): k is AccessKey => ACCESS.some((a) => a.key === k);
 export const accessLabel = (k: string) => ACCESS.find((a) => a.key === k)?.label ?? OWNER_ONLY[k] ?? (BIZ_MODULES.find((m) => m.key === k)?.label || "this page");
 
-/** The sales report is switched on and off for a business together with POS, but has its own level for a person. */
-export const switchOf = (key: AccessKey): BizModule => (key === "sales" ? "pos" : key);
+/** Sales report goes on and off for a business together with POS, and Staff transfer together with Staff, but each has its own level for a person. */
+export const switchOf = (key: AccessKey): BizModule => (key === "sales" ? "pos" : key === "transfer" ? "staff" : key);
 
 type Person = { role: string; access?: Access };
 export const levelOf = (me: Person, key: AccessKey): Level =>
@@ -45,7 +46,7 @@ export const canEdit = (me: Person, off: string[] | null | undefined, key: Acces
 
 /** The access key a /app path belongs to, or undefined for pages everyone has. */
 export const accessForPath = (path: string): AccessKey | undefined =>
-  path === "/app/sales" || path.startsWith("/app/sales/") ? "sales" : moduleForPath(path);
+  path === "/app/sales" || path.startsWith("/app/sales/") ? "sales" : path === "/app/transfer" || path.startsWith("/app/transfer/") ? "transfer" : moduleForPath(path);
 
 /** Reads the saved levels of one login. `priv` is the older "can see salaries" switch, kept for logins made before levels. */
 export function readAccess(saved: unknown, priv: unknown): Access {
