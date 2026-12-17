@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireSql } from "@/lib/db";
 import { bizId, requireModule } from "@/lib/biz";
+import { menuPath } from "@/lib/public-link";
 import { qrDataUrl, siteOrigin } from "@/lib/qr";
 import { standeeSize } from "@/lib/standee";
 import { loadStandee } from "@/lib/standee-db";
@@ -14,18 +15,17 @@ export default async function PrintQrs({ searchParams }: { searchParams: Promise
   const id = await bizId();
   const [{ biz }, tables, origin, { s, logo }, { size: sz }] = await Promise.all([
     requireModule("qr_menu"),
-    requireSql()`SELECT name FROM dining_tables WHERE business_id = ${id} ORDER BY length(name), name`,
+    requireSql()`SELECT name, to_jsonb(dining_tables)->>'link_token' AS token FROM dining_tables WHERE business_id = ${id} ORDER BY length(name), name`,
     siteOrigin(),
     loadStandee(id),
     searchParams,
   ]);
   const size = standeeSize(sz);
-  const base = `${origin}/m/${biz.feedback_slug}`;
   const ordering = (biz as unknown as { menu_ordering?: boolean }).menu_ordering !== false;
-  const cards = await Promise.all(["", ...tables.map((t) => String(t.name))].map(async (name) => ({
+  const cards = await Promise.all([{ name: "", token: null }, ...tables.map((t) => ({ name: String(t.name), token: t.token }))].map(async ({ name, token }) => ({
     key: name || "counter",
     label: name ? (/^\d+$/.test(name) ? `Table ${name}` : name) : "Counter / takeaway",
-    qr: await qrDataUrl(name ? `${base}?t=${encodeURIComponent(name)}` : base, 800),
+    qr: await qrDataUrl(`${origin}${menuPath(biz, { name, token })}`, 800),
   })));
   return (
     <>

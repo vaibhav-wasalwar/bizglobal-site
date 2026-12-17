@@ -14,8 +14,8 @@ export const TEAM_NAV: { title: string; items: TeamNavItem[] }[] = [
   { title: "CLIENTS", items: [
     { href: "/team/businesses", label: "Businesses", icon: "store", perm: "businesses" },
     { href: "/team/onboarding", label: "Onboarding", icon: "check", perm: "businesses", soon: true },
-    { href: "/team/payments", label: "Plans & payments", icon: "rupee", perm: "payments", soon: true },
-    { href: "/team/tickets", label: "Support tickets", icon: "ticket", perm: "tickets", soon: true },
+    { href: "/team/payments", label: "Plans & payments", icon: "rupee", perm: "payments" },
+    { href: "/team/tickets", label: "Support tickets", icon: "ticket", perm: "tickets" },
   ] },
   { title: "ADMIN", items: [
     { href: "/team/members", label: "Team & roles", icon: "users", perm: "team" },

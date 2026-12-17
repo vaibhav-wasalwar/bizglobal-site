@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireSql } from "@/lib/db";
+import { openLink } from "@/lib/public-link";
 import { blockMessage, guestState, placeGuestOrder } from "@/lib/guest-orders";
 import { orderLines } from "@/lib/orders";
 import { fail, ok } from "@/lib/api";
@@ -7,15 +8,17 @@ import { checkOtp, useOtp } from "@/lib/otp";
 import { normalizePhone } from "@/lib/users";
 import { orderOtpOn } from "@/lib/whatsapp";
 
-async function bizBySlug(slug: string) {
+async function bizByLink(key: string) {
   const sql = requireSql();
-  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices FROM businesses WHERE feedback_slug = ${slug}
+  const link = await openLink(key);
+  if (!link) return null;
+  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices FROM businesses WHERE id = ${link.bizId}
     AND NOT EXISTS (SELECT 1 FROM business_modules m WHERE m.business_id = businesses.id AND m.module = 'qr_menu' AND NOT m.enabled)`; // team can switch the QR menu off
-  return b;
+  return b ? { id: b.id, name: b.name, city: b.city, menu_ordering: b.menu_ordering, menu_show_prices: b.menu_show_prices, fixedTable: link.fixedTable ? link.table : "" } : null;
 }
 
 export async function GET(_: Request, { params }: { params: Promise<{ slug: string }> }) {
-  const b = await bizBySlug((await params).slug);
+  const b = await bizByLink((await params).slug);
   if (!b) return fail("This menu isn't available.", 404);
   const sql = requireSql();
   const [categories, items] = await Promise.all([
@@ -29,7 +32,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ slug: stri
 // Place an order from the table (no login). Prices come from the database.
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   try {
-    const b = await bizBySlug((await params).slug);
+    const b = await bizByLink((await params).slug);
     if (!b) return fail("This menu isn't available.", 404);
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     if (body.website) return ok({ order_id: 0, total: 0 }); // honeypot
@@ -48,7 +51,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       otpId = v.id!;
     }
     const bizId = Number(b.id);
-    const table = String(body.table || "").trim().slice(0, 30);
+    const table = b.fixedTable || String(body.table || "").trim().slice(0, 30);
     const st = await guestState(bizId, table, phone);
     if (st.block) return fail(blockMessage(st.block, otpOn), 409);
     const choice = body.bill_choice === "join" || body.bill_choice === "separate" ? body.bill_choice : null;

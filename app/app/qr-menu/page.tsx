@@ -2,6 +2,7 @@ import Link from "next/link";
 import ActionForm from "@/components/ActionForm";
 import { requireSql } from "@/lib/db";
 import { bizId, requireModule } from "@/lib/biz";
+import { menuPath } from "@/lib/public-link";
 import { qrDataUrl, siteOrigin } from "@/lib/qr";
 import { MENU_COLUMNS } from "@/lib/menu-io";
 import { JAIN, SPICE, toJain, toSpice } from "@/lib/dish-info";
@@ -20,7 +21,6 @@ type SP = { check?: string; tab?: string; edit?: string; cat?: string; table?: s
 
 const TABS = [["items", "Menu items"], ["tables", "Tables & QR codes"], ["bulk", "Bulk upload (Excel)"], ["settings", "Settings"]] as const;
 const rs = (x: unknown) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const tableUrl = (base: string, name: string) => `${base}?t=${encodeURIComponent(name)}`;
 
 function Modal({ title, close, children }: { title: string; close: string; children: React.ReactNode }) {
   return (
@@ -44,10 +44,10 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
     requireModule("qr_menu"),
     sql`SELECT id, name, sort FROM menu_categories WHERE business_id = ${id} ORDER BY sort, name`,
     sql`SELECT * FROM menu_items WHERE business_id = ${id} ORDER BY sort, name`,
-    sql`SELECT id, name FROM dining_tables WHERE business_id = ${id} ORDER BY length(name), name`,
+    sql`SELECT id, name, to_jsonb(dining_tables)->>'link_token' AS token FROM dining_tables WHERE business_id = ${id} ORDER BY length(name), name`,
     sql`SELECT gstin, address, phone, gst_inclusive, menu_ordering, menu_show_prices, menu_footer FROM businesses WHERE id = ${id}`,
   ])) as [Ctx, R[], R[], R[], R[]];
-  const base = `${await siteOrigin()}/m/${biz.feedback_slug}`;
+  const origin = await siteOrigin(), base = `${origin}${menuPath(biz)}`;
   const toCheck = items.filter((i) => !i.info_checked).length;
   const onlyCheck = tab === "items" && sp.check === "1" && toCheck > 0;
   const here = `/app/qr-menu?tab=${tab}`;
@@ -123,8 +123,8 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
       </>
     );
   } else if (tab === "tables") {
-    const qrs = await Promise.all([{ id: "0", name: "" }, ...tables].map(async (t) => {
-      const url = t.name ? tableUrl(base, String(t.name)) : base;
+    const qrs = await Promise.all([{ id: "0", name: "", token: null } as R, ...tables].map(async (t) => {
+      const url = `${origin}${menuPath(biz, { name: String(t.name), token: t.token })}`;
       return { id: String(t.id), name: String(t.name), url, qr: await qrDataUrl(url, 480) };
     }));
     tab2 = (

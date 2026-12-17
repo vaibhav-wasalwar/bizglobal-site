@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireSql } from "@/lib/db";
 import { inr, bizId, requireBusiness } from "@/lib/biz";
+import { feedbackPath } from "@/lib/public-link";
 import { moduleLabel } from "@/lib/modules";
 import ManagerHome from "./ManagerHome";
 
@@ -57,7 +58,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div className="btn-row">
           <Link href="/app/visit" className="app-btn pri">＋ Log a visit</Link>
           <Link href="/app/visit?scan=1" className="app-btn">▦ Scan card</Link>
-          <a href={`/f/${biz.feedback_slug}`} target="_blank" rel="noopener" className="app-btn">☺ Feedback screen</a>
+          <a href={feedbackPath(biz)} target="_blank" rel="noopener" className="app-btn">☺ Feedback screen</a>
         </div>
       </div>
 

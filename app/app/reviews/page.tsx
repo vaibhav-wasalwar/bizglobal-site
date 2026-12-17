@@ -3,6 +3,7 @@ import Link from "next/link";
 import ReviewCards from "./ReviewCards";
 import { requireSql } from "@/lib/db";
 import { bizId, requireModule } from "@/lib/biz";
+import { feedbackPath } from "@/lib/public-link";
 
 type R = Record<string, string | number | boolean | Date | null>;
 
@@ -11,7 +12,7 @@ export default async function Reviews() {
   const sql = requireSql();
   const [{ biz }, rows, [sum]] = await Promise.all([requireModule("reviews"), sql`SELECT * FROM feedback WHERE business_id = ${id} ORDER BY resolved, created_at DESC LIMIT 300` as Promise<R[]>,
     sql`SELECT count(*) AS total, coalesce(avg(rating), 0) AS average FROM feedback WHERE business_id = ${id}` as Promise<R[]>]);
-  const link = `${await siteOrigin()}/f/${biz.feedback_slug}`;
+  const link = `${await siteOrigin()}${feedbackPath(biz)}`;
   const qr = await qrDataUrl(link);
   return (
     <>
@@ -23,7 +24,7 @@ export default async function Reviews() {
           <img src={qr} alt="Feedback QR code" width={200} height={200} style={{ margin: "8px auto 14px", background: "#fff", padding: 10, borderRadius: 12 }} />
           <p className="muted" style={{ fontSize: 13.5, wordBreak: "break-all" }}>{link}</p>
           <div className="btn-row" style={{ justifyContent: "center" }}>
-            <a className="app-btn pri" href={`/f/${biz.feedback_slug}`} target="_blank" rel="noopener">Open feedback screen</a>
+            <a className="app-btn pri" href={feedbackPath(biz)} target="_blank" rel="noopener">Open feedback screen</a>
             <Link className="app-btn" href="/app/reviews/print">Print QR cards</Link>
             <Link className="app-btn" href="/app/qr-standee">Design standee</Link>
             <a className="app-btn" href={qr} download="review-qr.png">Download QR</a>

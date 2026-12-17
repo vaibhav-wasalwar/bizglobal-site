@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireBusiness } from "@/lib/biz";
 import { canOpen } from "@/lib/access";
+import { feedbackPath, menuPath } from "@/lib/public-link";
 import { qrDataUrl, siteOrigin } from "@/lib/qr";
 import { loadStandee } from "@/lib/standee-db";
 import Editor from "./Editor";
@@ -15,8 +16,8 @@ export default async function StandeePage() {
   if (me.role !== "owner" && !menu && !reviews) redirect("/app/no-access?m=qr_menu");
   const [{ s, logo }, menuQr, reviewQr] = await Promise.all([
     loadStandee(biz.id),
-    qrDataUrl(`${origin}/m/${biz.feedback_slug}`, 500),
-    qrDataUrl(`${origin}/f/${biz.feedback_slug}`, 500),
+    qrDataUrl(`${origin}${menuPath(biz)}`, 500),
+    qrDataUrl(`${origin}${feedbackPath(biz)}`, 500),
   ]);
   return (
     <>

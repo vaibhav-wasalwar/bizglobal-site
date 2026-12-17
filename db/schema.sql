@@ -906,6 +906,12 @@ CREATE TABLE IF NOT EXISTS staff_notices (         -- what the bell in the staff
 );
 CREATE INDEX IF NOT EXISTS staff_notices_staff_idx ON staff_notices (staff_id, created_at DESC);
 
+-- ===== Public links: random tokens instead of names (same as db/link-tokens.sql) =====
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS link_token text NOT NULL DEFAULT left(replace(gen_random_uuid()::text, '-', ''), 20);
+ALTER TABLE dining_tables ADD COLUMN IF NOT EXISTS link_token text NOT NULL DEFAULT left(replace(gen_random_uuid()::text, '-', ''), 20);
+CREATE UNIQUE INDEX IF NOT EXISTS businesses_link_token_uq ON businesses (link_token);
+CREATE UNIQUE INDEX IF NOT EXISTS dining_tables_link_token_uq ON dining_tables (link_token);
+
 -- ===== Store managers: module access and activity log (same as db/store-manager.sql) =====
 CREATE TABLE IF NOT EXISTS user_modules (
   user_id     bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,

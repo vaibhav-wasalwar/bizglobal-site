@@ -26,7 +26,7 @@ export function ensureOrderColumns() {
 const RUNNING_HOURS = 24; // an unpaid order older than this is not offered as a "running bill"
 
 /** "Table 5", "table5" and " 5 " are the same table. Takeaway, delivery and blank are not tables ("" = no lock). */
-const tableKey = (t: string) => (/^\s*(takeaway|delivery)/i.test(t) ? "" : t.toLowerCase().trim().replace(/^table\s*/, "").replace(/\s+/g, ""));
+export const tableKey = (t: string) => (/^\s*(takeaway|delivery)/i.test(t) ? "" : t.toLowerCase().trim().replace(/^table\s*/, "").replace(/\s+/g, ""));
 
 type Open = { id: number; table_name: string; phone: string; total: number; bill_group: string | null; at: number };
 export type Block = { kind: "table" } | { kind: "phone"; table: string };

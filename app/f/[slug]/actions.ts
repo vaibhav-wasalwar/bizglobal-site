@@ -1,5 +1,6 @@
 "use server";
 import { requireSql } from "@/lib/db";
+import { openLink } from "@/lib/public-link";
 import { normalizePhone } from "@/lib/users";
 import { headers } from "next/headers";
 import { complaintWaLink, waMessageLink } from "@/lib/review-link";
@@ -21,7 +22,9 @@ function allowed(ip: string) {
 
 async function loadBiz(slug: string): Promise<BizInfo | null> {
   const sql = requireSql();
-  const [biz] = await sql`SELECT id, name, category, description, city FROM businesses WHERE feedback_slug = ${String(slug)}`;
+  const link = await openLink(String(slug));
+  if (!link) return null;
+  const [biz] = await sql`SELECT id, name, category, description, city FROM businesses WHERE id = ${link.bizId}`;
   if (!biz) return null;
   const items = await sql`SELECT name FROM menu_items WHERE business_id = ${biz.id} AND on_menu AND available
                           ORDER BY bestseller DESC, random() LIMIT 30`;
@@ -84,7 +87,9 @@ export async function submitFeedback(_: FeedbackState, f: FormData): Promise<Fee
   if (String(f.get("website") || "")) return { done: true }; // honeypot
   try {
     const sql = requireSql();
-    const [biz] = await sql`SELECT id, name, google_review_url, review_whatsapp FROM businesses WHERE feedback_slug = ${slug}`;
+    const link = await openLink(slug);
+    if (!link) return { error: "This feedback page no longer exists." };
+    const [biz] = await sql`SELECT id, name, google_review_url, review_whatsapp FROM businesses WHERE id = ${link.bizId}`;
     if (!biz) return { error: "This feedback page no longer exists." };
     const phone = normalizePhone(String(f.get("phone") || "").slice(0, 30));
     let customerId: number | null = null;

@@ -1,4 +1,5 @@
 import { requireSql } from "@/lib/db";
+import { openLink } from "@/lib/public-link";
 import { fail, handler, ok, s } from "@/lib/api";
 import { blockMessage, guestState } from "@/lib/guest-orders";
 import { createOtp } from "@/lib/otp";
@@ -9,7 +10,9 @@ import { normalizePhone } from "@/lib/users";
 export const POST = handler(async (body, req) => {
   const slug = decodeURIComponent(new URL(req.url).pathname.split("/").slice(-2)[0] || "");
   const sql = requireSql();
-  const [b] = await sql`SELECT id, menu_ordering FROM businesses WHERE feedback_slug = ${slug}
+  const link = await openLink(slug);
+  if (!link) return fail("This menu isn't available.", 404);
+  const [b] = await sql`SELECT id, menu_ordering FROM businesses WHERE id = ${link.bizId}
     AND NOT EXISTS (SELECT 1 FROM business_modules m WHERE m.business_id = businesses.id AND m.module = 'qr_menu' AND NOT m.enabled)`;
   if (!b) return fail("This menu isn't available.", 404);
   if (!b.menu_ordering) return fail("Ordering from the table is turned off. Please order at the counter.", 403);
@@ -17,7 +20,7 @@ export const POST = handler(async (body, req) => {
   const phone = normalizePhone(s(body.phone, 30));
   if (!phone) return fail("Please enter a valid 10-digit mobile number.");
   // Don't send a code for a table someone else is using. (An open order at another table is only mentioned after the code is checked.)
-  const st = await guestState(Number(b.id), s(body.table, 30), phone);
+  const st = await guestState(Number(b.id), link.fixedTable ? link.table : s(body.table, 30), phone);
   if (st.block?.kind === "table") return fail(blockMessage(st.block, true), 409);
   const { code, error } = await createOtp(phone, "order");
   if (error) return fail(error, 429);

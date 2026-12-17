@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireModule } from "@/lib/biz";
+import { feedbackPath } from "@/lib/public-link";
 import { qrDataUrl, siteOrigin } from "@/lib/qr";
 import { STANDEE_SIZES, standeeSize } from "@/lib/standee";
 import { loadStandee } from "@/lib/standee-db";
@@ -12,7 +13,7 @@ export const metadata = { title: "Print review QR" };
 export default async function PrintReviewQr({ searchParams }: { searchParams: Promise<{ size?: string }> }) {
   const [{ biz }, origin, { size: sz }] = await Promise.all([requireModule("reviews"), siteOrigin(), searchParams]);
   const size = standeeSize(sz ?? "a5");
-  const link = `${origin}/f/${biz.feedback_slug}`;
+  const link = `${origin}${feedbackPath(biz)}`;
   const [qr, { s, logo }] = await Promise.all([qrDataUrl(link, 800), loadStandee(biz.id)]);
   const local = /localhost|127\.0\.0\.1/.test(origin);
   const cards = Array.from({ length: STANDEE_SIZES[size].perPage }, (_, i) => ({ key: String(i), qr }));

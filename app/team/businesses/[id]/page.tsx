@@ -38,7 +38,11 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
           <h1>{String(b.name)} <span className={`badge ${statusTone(String(b.status))}`} style={{ verticalAlign: "middle" }}>{statusLabel(String(b.status))}</span></h1>
           <p className="muted" style={{ margin: 0 }}>{String(b.city || "No city")}{b.phone ? ` · +${b.phone}` : ""} · joined {fmtDate(b.created_at)}</p>
         </div>
-        {canView(perms, "dashboard") && <Link href={`/team/monitoring/${bid}`} className="app-btn">Usage & health</Link>}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {canView(perms, "payments") && <Link href={`/team/payments/${bid}`} className="app-btn">Plan & payments</Link>}
+          {canView(perms, "tickets") && <Link href={`/team/tickets/new?b=${bid}`} className="app-btn">New ticket</Link>}
+          {canView(perms, "dashboard") && <Link href={`/team/monitoring/${bid}`} className="app-btn">Usage & health</Link>}
+        </div>
       </div>
 
       <div className="biz-two">

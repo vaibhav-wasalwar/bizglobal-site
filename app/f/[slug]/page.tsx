@@ -1,5 +1,6 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getSql } from "@/lib/db";
+import { openLink } from "@/lib/public-link";
 import FeedbackForm from "./FeedbackForm";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +9,10 @@ export default async function FeedbackPage({ params }: { params: Promise<{ slug:
   const { slug } = await params;
   const sql = getSql();
   if (!sql) notFound();
-  const [biz] = await sql`SELECT name FROM businesses WHERE feedback_slug = ${slug}`;
+  const link = await openLink(slug);
+  if (!link) notFound();
+  if (link.moved) redirect(`/f/${link.moved}`);
+  const [biz] = await sql`SELECT name FROM businesses WHERE id = ${link.bizId}`;
   if (!biz) notFound();
   return (
     <div className="fb-page">
