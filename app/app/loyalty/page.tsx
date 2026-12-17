@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireSql } from "@/lib/db";
-import { bizId, fmtDate, inr, requireBusiness } from "@/lib/biz";
+import { bizId, fmtDate, inr, requireModule } from "@/lib/biz";
 import { program } from "@/lib/loyalty";
 import Editor from "./Editor";
 import Adjust from "./Adjust";
@@ -14,7 +14,7 @@ export default async function Loyalty({ searchParams }: { searchParams: Promise<
   const like = `%${q.replace(/[%_]/g, "")}%`;
   const sql = requireSql();
   const [{ biz }, members, [st], activity] = (await Promise.all([
-    requireBusiness(),
+    requireModule("loyalty"),
     sql`SELECT c.id, c.name, c.phone, c.stamps, c.points, c.rewards, max(v.created_at) AS last_visit
         FROM customers c LEFT JOIN visits v ON v.customer_id = c.id
         WHERE c.business_id = ${id} AND (${q} <> '' OR c.stamps > 0 OR c.points > 0 OR c.rewards > 0)
@@ -35,7 +35,7 @@ export default async function Loyalty({ searchParams }: { searchParams: Promise<
         (SELECT a.created_at, c.name, c.phone, a.stamps, a.points, false, 0, a.note, 'adjust'
          FROM loyalty_adjustments a JOIN customers c ON c.id = a.customer_id WHERE a.business_id = ${id})
         ORDER BY created_at DESC LIMIT 25`,
-  ])) as [Awaited<ReturnType<typeof requireBusiness>>, R[], R[], R[]];
+  ])) as [Awaited<ReturnType<typeof requireModule>>, R[], R[], R[]];
   const p = program(biz);
   const ready = p.mode === "stamps" ? members.filter((m) => Number(m.stamps) >= p.needed).length : 0;
   const shown = sp.show === "ready" ? members.filter((m) => Number(m.stamps) >= p.needed) : members;

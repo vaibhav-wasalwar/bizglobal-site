@@ -1,7 +1,8 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requireSql } from "@/lib/db";
-import { requireBusiness } from "@/lib/biz";
+import { requireModule } from "@/lib/biz";
+import { logActivity } from "@/lib/activity";
 import { redirect } from "next/navigation";
 import { ensureReplyColumns, gbpConfigured, listLocations, postReply, replyBiz, replyFor, syncReviews, type ReplySettings } from "@/lib/gbp";
 import { writeOwnerReply } from "@/lib/reply-ai";
@@ -18,18 +19,19 @@ async function settings(bizId: number) {
 }
 
 export async function saveReplySettings(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("google", "full");
   await settings(biz.id);
   const style = f.get("reply_style") === "template" ? "template" : "ai";
   await requireSql()`UPDATE google_settings SET auto_reply = ${f.get("auto_reply") === "on"}, reply_style = ${style}, auto_low = ${f.get("auto_low") === "on"},
     reply_5 = ${str(f, "reply_5")}, reply_4 = ${str(f, "reply_4")}, reply_3 = ${str(f, "reply_3")}, reply_low = ${str(f, "reply_low")} WHERE business_id = ${biz.id}`;
   revalidatePath("/app", "layout");
+  logActivity(me, "google", "Changed the auto-reply settings");
   return { ok: true, message: "Auto-reply settings saved." };
 }
 
 /** Add a review you copied from Google. With auto-reply on, the reply is written straight away (AI or your template). */
 export async function addReview(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("google", "full");
   const rating = Math.floor(Number(f.get("rating")));
   if (!(rating >= 1 && rating <= 5)) return { error: "Pick the star rating." };
   const name = str(f, "reviewer", 80), comment = str(f, "comment", 2000);
@@ -41,11 +43,12 @@ export async function addReview(_: ActionState, f: FormData): Promise<ActionStat
   }
   await requireSql()`INSERT INTO google_reviews (business_id, reviewer, rating, comment, reply, reply_source) VALUES (${biz.id}, ${name}, ${rating}, ${comment}, ${reply}, ${source})`;
   revalidatePath("/app", "layout");
+  logActivity(me, "google", `Added a Google review: ${rating} star from ${name || "a customer"}`);
   return { ok: true, message: reply ? "Review added and a reply written. Copy it to Google." : "Review added. Write or suggest a reply below." };
 }
 
 export async function suggest(f: FormData) {
-  const { biz } = await requireBusiness();
+  const { biz } = await requireModule("google", "full");
   const sql = requireSql();
   const [r] = await sql`SELECT * FROM google_reviews WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
   if (!r) return;
@@ -58,25 +61,27 @@ export async function suggest(f: FormData) {
 }
 
 export async function saveReply(f: FormData) {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("google", "full");
   await requireSql()`UPDATE google_reviews SET reply = ${str(f, "reply", 2000)}, reply_source = 'manual' WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  logActivity(me, "google", "Saved a review reply");
   revalidatePath("/app", "layout");
 }
 
 export async function deleteReview(f: FormData) {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("google", "full");
   await requireSql()`DELETE FROM google_reviews WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  logActivity(me, "google", "Deleted a review from the list");
   revalidatePath("/app", "layout");
 }
 
 /** Saves the reply and posts it on Google (synced reviews, when connected). */
 export async function postToGoogle(f: FormData) {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("google", "full");
   const id = Number(f.get("id"));
   const text = str(f, "reply", 2000);
   if (!text) redirect("/app/google-reply?g=empty");
   let msg = "posted";
-  try { await postReply(biz.id, id, text, "manual"); }
+  try { await postReply(biz.id, id, text, "manual"); logActivity(me, "google", "Posted a reply on Google"); }
   catch (e) {
     console.error("[google reply]", (e as Error).message);
     await requireSql()`UPDATE google_reviews SET reply = ${text}, reply_source = 'manual' WHERE id = ${id} AND business_id = ${biz.id}`;
@@ -87,7 +92,7 @@ export async function postToGoogle(f: FormData) {
 }
 
 export async function syncNow() {
-  const { biz } = await requireBusiness();
+  const { biz } = await requireModule("google", "full");
   let msg = "synced";
   try { const r = await syncReviews(biz.id, 10); msg = `synced&n=${r.synced}&r=${r.replied}`; }
   catch (e) { console.error("[google sync]", (e as Error).message); msg = "syncfail"; }
@@ -96,7 +101,7 @@ export async function syncNow() {
 }
 
 export async function chooseLocation(f: FormData) {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await requireModule("google", "full");
   if (me.role !== "owner" || !gbpConfigured()) redirect("/app/google-reply");
   const sql = requireSql();
   const [s] = await sql`SELECT refresh_token FROM google_settings WHERE business_id = ${biz.id}`;
@@ -107,13 +112,15 @@ export async function chooseLocation(f: FormData) {
   await sql`UPDATE google_settings SET account_name = ${loc.account}, location_name = ${loc.location}, location_title = ${loc.title} WHERE business_id = ${biz.id}`;
   try { await syncReviews(biz.id); } catch { /* shown on the page */ }
   revalidatePath("/app", "layout");
+  logActivity(me, "google", `Chose the Google location: ${loc.title}`);
   redirect("/app/google-reply?g=located");
 }
 
 export async function disconnectGoogle() {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await requireModule("google", "full");
   if (me.role !== "owner") redirect("/app/google-reply");
   await requireSql()`UPDATE google_settings SET refresh_token = NULL, account_name = '', location_name = '', location_title = '' WHERE business_id = ${biz.id}`;
   revalidatePath("/app", "layout");
+  logActivity(me, "google", "Disconnected Google");
   redirect("/app/google-reply?g=disconnected");
 }

@@ -1,4 +1,5 @@
 import { apiBusiness, todayIST } from "@/lib/biz";
+import { canOpen, type AccessKey } from "@/lib/access";
 import { requireSql } from "@/lib/db";
 import { fail, ok } from "@/lib/api";
 import { waitingCount } from "@/lib/portal";
@@ -12,12 +13,13 @@ export async function GET() {
   try {
     const ctx = await apiBusiness();
     if (!ctx) return fail("Please sign in again.", 401);
-    const { id, off_modules: off } = ctx.biz, today = todayIST(), sql = requireSql();
+    const open = (k: AccessKey) => canOpen(ctx.me, ctx.biz.off_modules, k);
+    const { id } = ctx.biz, today = todayIST(), sql = requireSql();
     const [lows, due, inv, requests] = await Promise.all([
-      off.includes("reviews") ? [] : sql`SELECT id, rating, name, comment FROM feedback WHERE business_id = ${id} AND rating <= 3 AND NOT resolved AND created_at > now() - interval '7 days' ORDER BY created_at DESC LIMIT 5`,
+      !open("reviews") ? [] : sql`SELECT id, rating, name, comment FROM feedback WHERE business_id = ${id} AND rating <= 3 AND NOT resolved AND created_at > now() - interval '7 days' ORDER BY created_at DESC LIMIT 5`,
       sql`SELECT id, text, due_on < ${today}::date AS late FROM reminders WHERE business_id = ${id} AND NOT done AND due_on <= ${today}::date ORDER BY due_on, id LIMIT 5`,
-      off.includes("inventory") ? null : inventoryAlerts(id),
-      off.includes("staff") ? 0 : waitingCount(id, ctx.me.id),
+      !open("inventory") ? null : inventoryAlerts(id),
+      !open("staff") ? 0 : waitingCount(id, ctx.me.id),
     ]);
     const list: Popup[] = [];
     const soon = new Map<string, Batch[]>();

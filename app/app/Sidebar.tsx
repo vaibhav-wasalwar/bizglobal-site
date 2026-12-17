@@ -4,15 +4,17 @@ import BrandLogo from "@/components/BrandLogo";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Fragment, useState } from "react";
 import { NAV } from "./nav";
-import { moduleForPath } from "@/lib/modules";
+import { accessForPath, accessLabel, canOpen, levelOf, roleName, type Access } from "@/lib/access";
+import ViewOnly from "./ViewOnly";
 import { NavIcon } from "./icons";
 import { brand } from "@/lib/content";
 import ThemeToggle from "@/components/ThemeToggle";
 import AlertPopups from "@/components/AlertPopups";
 
-export default function Shell({ bizName, newOrders = 0, requests = 0, off = [], children }: { bizName: string; newOrders?: number; requests?: number; off?: string[]; children: React.ReactNode }) {
-  const shown = (href: string) => { const m = moduleForPath(href); return !m || !off.includes(m); };
+export default function Shell({ bizName, newOrders = 0, requests = 0, off = [], me, children }: { bizName: string; me: { name: string; role: string; access?: Access }; newOrders?: number; requests?: number; off?: string[]; children: React.ReactNode }) {
+  const shown = (i: { href: string; owner?: boolean }) => { const m = accessForPath(i.href); return (!i.owner || me.role === "owner") && (!m || canOpen(me, off, m)); };
   const path = usePathname();
+  const here = accessForPath(path ?? "");
   const tab = useSearchParams().get("tab");
   const [open, setOpen] = useState(false);
   return (
@@ -21,7 +23,8 @@ export default function Shell({ bizName, newOrders = 0, requests = 0, off = [], 
         <Link href="/app" className="brand" onClick={() => setOpen(false)}>
           <span className="brand-stack"><BrandLogo tone="auto" height={26} /><small>{bizName}</small></span>
         </Link>
-        {NAV.map((g) => ({ ...g, items: g.items.filter((i) => shown(i.href)) })).filter((g) => g.items.length).map((g) => (
+        <div className="app-who"><b>{me.name || "You"}</b><span className={`badge ${me.role === "owner" ? "o" : "b"}`}>{roleName(me.role)}</span></div>
+        {NAV.map((g) => ({ ...g, items: g.items.filter((i) => shown(i)) })).filter((g) => g.items.length).map((g) => (
           <div key={g.title}>
             <h6>{g.title}</h6>
             {g.items.map((i) => (
@@ -44,6 +47,7 @@ export default function Shell({ bizName, newOrders = 0, requests = 0, off = [], 
       </aside>
       <main className="app-main">
         <button className="app-btn sm app-menu" onClick={() => setOpen(!open)}>{open ? "Close menu" : "☰ Menu"}</button>
+        {here && levelOf(me, here) === "view" && <ViewOnly label={accessLabel(here)} />}
         {children}
       </main>
       <AlertPopups />

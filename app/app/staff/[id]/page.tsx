@@ -105,7 +105,7 @@ export default async function StaffProfile({ params, searchParams }: {
         </div>
         {priv ? <SalaryCard id={id} here={here} history={priv.history} payments={priv.payments} /> : (
           <div className="app-card"><h2>Salary and documents</h2>
-            <p className="muted" style={{ margin: 0 }}>Only the owner, or people they allow, can see these. The owner can allow you under Team &amp; invites.</p></div>
+            <p className="muted" style={{ margin: 0 }}>Only the owner, or people they allow, can see these. The owner can allow you under Team &amp; access.</p></div>
         )}
       </div>
       {priv && <PortalCard id={id} biz={biz.id} />}

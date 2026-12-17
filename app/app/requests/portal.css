@@ -28,7 +28,6 @@
 .rq-paid { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; } .rq-paid .check { min-height: 44px; } .app-main .rq-paid input { width: 20px; height: 20px; accent-color: var(--acc); }
 .rq-seg { display: flex; gap: 6px; } .rq-seg button { min-height: 44px; padding: 6px 16px; border-radius: 99px; border: 1px solid var(--a-inbd); background: none; color: var(--a-tx2); font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; } .rq-seg button.on { background: var(--acc); border-color: var(--acc); color: #fff; }
 .rq-lb { font-size: 14.5px; } .rq-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .rq-mini { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow: auto; } .rq-mini li { padding: 9px 0; border-bottom: 1px solid var(--bd); }
-.rq-shot { border: 1px solid var(--bd); border-radius: 14px; overflow: hidden; background: var(--panel2); } .rq-shot img { display: block; width: 100%; max-height: 44vh; object-fit: contain; }
 .rq-qr { background: #fff; border-radius: 16px; padding: 10px; justify-self: center; } .rq-qr img { display: block; width: 210px; height: 210px; }
 .rq-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; } .app-main .rq-copy input { font-size: 14px; text-overflow: ellipsis; }
 

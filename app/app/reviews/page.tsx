@@ -2,14 +2,14 @@ import { qrDataUrl, siteOrigin } from "@/lib/qr";
 import Link from "next/link";
 import ReviewCards from "./ReviewCards";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness } from "@/lib/biz";
+import { bizId, requireModule } from "@/lib/biz";
 
 type R = Record<string, string | number | boolean | Date | null>;
 
 export default async function Reviews() {
   const id = await bizId();
   const sql = requireSql();
-  const [{ biz }, rows, [sum]] = await Promise.all([requireBusiness(), sql`SELECT * FROM feedback WHERE business_id = ${id} ORDER BY resolved, created_at DESC LIMIT 300` as Promise<R[]>,
+  const [{ biz }, rows, [sum]] = await Promise.all([requireModule("reviews"), sql`SELECT * FROM feedback WHERE business_id = ${id} ORDER BY resolved, created_at DESC LIMIT 300` as Promise<R[]>,
     sql`SELECT count(*) AS total, coalesce(avg(rating), 0) AS average FROM feedback WHERE business_id = ${id}` as Promise<R[]>]);
   const link = `${await siteOrigin()}/f/${biz.feedback_slug}`;
   const qr = await qrDataUrl(link);

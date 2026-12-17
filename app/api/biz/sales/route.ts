@@ -1,12 +1,12 @@
-import { apiBusiness } from "@/lib/biz";
+import { apiModule } from "@/lib/biz";
 import { fail } from "@/lib/api";
 import { csv } from "@/lib/csv";
 import { bestFirst, marginOf, profitOf, salesRange, salesReport } from "@/lib/sales";
 
 // Dish sales for the chosen day, week or month, best sellers first.
 export async function GET(req: Request) {
-  const ctx = await apiBusiness("pos");
-  if (!ctx) return fail("Please sign in again.", 401);
+  const ctx = await apiModule("view", "sales");
+  if (ctx instanceof Response) return ctx;
   const q = new URL(req.url).searchParams;
   const r = salesRange(q.get("by"), q.get("d"));
   const { dishes } = await salesReport(ctx.biz.id, r);

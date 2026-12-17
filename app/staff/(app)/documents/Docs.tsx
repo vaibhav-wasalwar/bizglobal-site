@@ -1,14 +1,17 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PIcon from "@/components/PIcon";
+import { checkFile, isFaceDoc } from "@/lib/image-check";
+import { STAFF_DOC_MB } from "@/lib/portal-text";
 import { Sheet } from "../../ui";
+import FaceCamera from "./FaceCamera";
 
 export type Doc = { type: number; name: string; required: boolean; id: string; check: string; note: string; added: string };
-const MAX = 4 * 1024 * 1024;
+const MAX = STAFF_DOC_MB * 1024 * 1024;
 
-/** Phone photos are often bigger than 4 MB: make them smaller here, still sharp enough to read. */
+/** Makes big photos smaller before sending, still sharp enough to read. The size limit is checked on the original file first. */
 async function shrink(f: File): Promise<File> {
   if (!f.type.startsWith("image/")) return f;
   try {
@@ -24,26 +27,33 @@ async function shrink(f: File): Promise<File> {
 export default function Docs({ docs }: { docs: Doc[] }) {
   const router = useRouter();
   const [pick, setPick] = useState<Doc | null>(null), [file, setFile] = useState<File | null>(null), [url, setUrl] = useState("");
-  const [big, setBig] = useState(0), [busy, setBusy] = useState(false), [err, setErr] = useState(""), [toast, setToast] = useState("");
+  const [tries, setTries] = useState(0), [checking, setChecking] = useState(false), [bad, setBad] = useState(""), turn = useRef(0), [big, setBig] = useState(0), [busy, setBusy] = useState(false), [err, setErr] = useState(""), [toast, setToast] = useState("");
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 4000); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { if (!file) { setUrl(""); return; } const u = URL.createObjectURL(file); setUrl(u); return () => URL.revokeObjectURL(u); }, [file]);
-  const close = () => { if (busy) return; setPick(null); setFile(null); setBig(0); setErr(""); };
+  const close = () => { if (busy) return; turn.current++; setPick(null); setFile(null); setBig(0); setErr(""); setBad(""); setTries(0); setChecking(false); };
 
   async function choose(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]; e.target.value = "";
-    if (!f) return;
-    setErr("");
+    if (!f || !pick) return;
+    const mine = ++turn.current; setErr(""); setBad("");
+    if (f.size > MAX) { setBig(f.size); setFile(null); return; }
     const s = await shrink(f);
-    if (s.size > MAX) { setBig(s.size); setFile(null); } else { setBig(0); setFile(s); }
+    const send = s.size > MAX ? f : s;
+    if (turn.current !== mine) return;
+    setBig(0); setFile(send); setChecking(true);
+    const no = await checkFile(pick.name, send).catch((x) => { console.error("[doc check]", x); return "We couldn't check this file. See that your internet works and choose it again."; });
+    if (turn.current !== mine) return;
+    setChecking(false); setBad(no); if (no) setTries((n) => n + 1);
   }
   async function send() {
-    if (!pick || !file) return;
+    if (!pick || !file || checking || bad) return;
     setBusy(true); setErr("");
     try {
       const f = new FormData(); f.set("doc_type_id", String(pick.type)); f.set("file", file);
       const r = await fetch("/api/staff/docs", { method: "POST", body: f }), d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(d.error || "Couldn't send it. Please try again."); return; }
-      setToast(`${pick.name} sent`); setPick(null); setFile(null); router.refresh();
+      setTries(0);
+      setToast(`${pick.name} saved`); setPick(null); setFile(null); router.refresh();
     } catch { setErr("Not sent. Check your internet and try again."); } finally { setBusy(false); }
   }
   const input = (icon: string, title: string, sub: string, accept: string, camera = false) => (
@@ -54,19 +64,21 @@ export default function Docs({ docs }: { docs: Doc[] }) {
     <>
       <ul className="sa-list">{docs.map((d) => (
         <li key={d.type}><div className="sa-li"><span className="sa-ic"><PIcon name="file" /></span>
-          <span className="f"><b>{d.name}</b><span className="sub">{!d.id ? <span className={`sa-bg ${d.required ? "r" : "n"}`}>{d.required ? "Missing" : "Optional"}</span> : d.check === "check" ? <span className="sa-bg">Being checked</span> : d.check === "again" ? <><span className="sa-bg r">Send a new one</span>{d.note && <><br />“{d.note}”</>}</> : `Added ${d.added}`}</span></span>
+          <span className="f"><b>{d.name}</b><span className="sub">{!d.id ? <span className={`sa-bg ${d.required ? "r" : "n"}`}>{d.required ? "Missing" : "Optional"}</span> : d.check === "again" ? <><span className="sa-bg r">Send a new one</span>{d.note && <><br />“{d.note}”</>}</> : `Added ${d.added}`}</span></span>
           <span className="sa-do">{d.id && <Link className="sa-btn s" href={`/staff/documents/${d.id}`}>View</Link>}
           {(!d.id || d.check === "again") && <button className="sa-btn s pri" onClick={() => setPick(d)} aria-label={`Upload ${d.name}`}>Upload</button>}</span>
         </div></li>
       ))}</ul>
-      {pick && !file && !big && <Sheet title={`Add ${pick.name}`} close={close}>{choices}<button className="sa-btn" onClick={close}>Cancel</button></Sheet>}
-      {pick && big > 0 && <Sheet title="This file is too big" close={close}><p className="mu">The file is {(big / 1048576).toFixed(1)} MB. The limit is 4 MB. Take a photo instead, or choose a smaller file.</p>{choices}<button className="sa-btn" onClick={close}>Cancel</button></Sheet>}
+      {pick && !file && !big && isFaceDoc(pick.name) && <FaceCamera title={`Add ${pick.name}`} close={close} choose={choose} done={(f) => { turn.current++; setErr(""); setBad(""); setChecking(false); setFile(f); }} />}
+      {pick && !file && !big && !isFaceDoc(pick.name) && <Sheet title={`Add ${pick.name}`} close={close}>{choices}<button className="sa-btn" onClick={close}>Cancel</button></Sheet>}
+      {pick && big > 0 && <Sheet title="This file is too big" close={close}><p className="mu">This file is {(Math.ceil(big / 104857.6) / 10).toFixed(1)} MB. The most you can send is {STAFF_DOC_MB} MB. Please choose a smaller file.</p>{choices}<button className="sa-btn" onClick={close}>Cancel</button></Sheet>}
       {pick && file && <Sheet title={pick.name} close={close}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <div className="sa-doc">{file.type === "application/pdf" ? <p style={{ padding: 20 }}><b>PDF</b><br /><span className="mu">{file.name}</span></p> : url && <img src={url} alt="The photo you chose" style={{ maxHeight: "48vh" }} />}</div>
-        <p className="mu" style={{ textAlign: "center" }}>{file.type === "application/pdf" ? "Is this the right file?" : "Is it clear and easy to read?"}</p>
+        <p className="mu" role="status" style={{ textAlign: "center" }}>{checking ? "Checking that it is clear…" : bad ? "This one can't be sent" : file.type === "application/pdf" ? "It is clear. Is this the right file?" : isFaceDoc(pick.name) ? "Your face is clear. Send this photo?" : "It is clear. Send this one?"}</p>
         {err && <p className="sa-note bad" role="alert">{err}</p>}
-        <div className="sa-two"><button className="sa-btn" disabled={busy} onClick={() => setFile(null)}>Choose again</button><button className="sa-btn pri" disabled={busy} onClick={send}>{busy ? "Sending…" : "Send"}</button></div>
+        {bad && <p className="sa-note bad" role="alert">{bad}{tries >= 3 && " If it still doesn't work, ask your owner to add it for you."}</p>}
+        <div className={bad ? "" : "sa-two"}><button className={`sa-btn${bad ? " pri" : ""}`} style={bad ? { width: "100%" } : undefined} disabled={busy} onClick={() => { turn.current++; setFile(null); setErr(""); setBad(""); setChecking(false); }}>Choose again</button>{!bad && <button className="sa-btn pri" disabled={busy || checking} onClick={send}>{busy ? "Sending…" : checking ? "Checking…" : "Send"}</button>}</div>
       </Sheet>}
       {toast && <div className="sa-toast" role="status"><PIcon name="ok" />{toast}</div>}
     </>

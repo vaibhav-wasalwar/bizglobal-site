@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireSql } from "@/lib/db";
 import { inr, bizId, requireBusiness } from "@/lib/biz";
 import { moduleLabel } from "@/lib/modules";
+import ManagerHome from "./ManagerHome";
 
 type R = Record<string, number | string | null>;
 
@@ -9,7 +10,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const off = (await searchParams).off;
   const id = await bizId();
   const sql = requireSql();
-  const [{ biz }, [[v], [c], [r], days, lows, ready, [setup]]] = await Promise.all([requireBusiness(), Promise.all([
+  const stats = Promise.all([
     sql`SELECT coalesce(sum(amount - discount), 0)::int AS revenue, count(*)::int AS visits,
                count(*) FILTER (WHERE reward_redeemed)::int AS rewards,
                coalesce(sum(discount) FILTER (WHERE reward_redeemed), 0)::int AS reward_discount
@@ -28,7 +29,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     sql`SELECT name, phone, stamps FROM customers WHERE business_id = ${id} AND stamps >= (SELECT nullif(stamps_needed, 0) FROM businesses WHERE id = ${id} AND loyalty_active AND loyalty_mode = 'stamps') ORDER BY stamps DESC LIMIT 4`,
     sql`SELECT (SELECT count(*) FROM visits WHERE business_id = ${id})::int AS visits,
                (SELECT count(*) FROM coupons WHERE business_id = ${id})::int AS coupons`,
-  ]) as Promise<[R[], R[], R[], R[], R[], R[], R[]]>]);
+  ]) as Promise<[R[], R[], R[], R[], R[], R[], R[]]>;
+  stats.catch(() => {}); // a store manager's page doesn't wait for these
+  const { me, biz } = await requireBusiness();
+  if (me.role !== "owner") return <ManagerHome me={me} biz={biz} off={off} />;
+  const [[v], [c], [r], days, lows, ready, [setup]] = await stats;
 
   const max = Math.max(1000, ...days.map((d) => Number(d.total)));
   const niceMax = Math.ceil(max / 1000) * 1000;

@@ -16,7 +16,7 @@ export default async function Document({ params }: { params: Promise<{ id: strin
   if (d.check_status === "ok") rows.push(["Checked by", String(d.checked_by_name)]);
   return (
     <>
-      <Head title={String(d.name)} back="/staff/documents">{d.check_status === "check" ? <Badge>Being checked</Badge> : d.check_status === "again" ? <Badge tone="r">Send a new one</Badge> : <Badge tone="g">{d.check_status === "ok" ? "Checked" : "On file"}</Badge>}</Head>
+      <Head title={String(d.name)} back="/staff/documents">{d.check_status === "again" ? <Badge tone="r">Send a new one</Badge> : <Badge tone="g">{d.check_status === "ok" ? "Checked" : "On file"}</Badge>}</Head>
       <div className="sa-col sa-narrow">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {d.mime === "application/pdf" ? <a className="sa-btn" href={src} target="_blank" rel="noopener">Open the PDF</a> : <div className="sa-doc"><img src={src} alt={String(d.name)} /></div>}

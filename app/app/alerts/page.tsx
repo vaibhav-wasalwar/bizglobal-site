@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireSql } from "@/lib/db";
 import { bizId, requireBusiness, todayIST } from "@/lib/biz";
 import { inventoryAlerts } from "@/lib/inventory";
+import { canEdit, canOpen, type AccessKey } from "@/lib/access";
 import { fromNow, showQty } from "@/lib/stock-units";
 import { ScreenAlerts } from "@/components/AlertPopups";
 import { resolveFeedback } from "../actions";
@@ -23,7 +24,7 @@ export default async function Alerts() {
   const id = await bizId();
   const today = todayIST();
   const sql = requireSql();
-  const [{ biz }, lows, reminders, birthdays, ready, drifting, offers, stock, inventory] = (await Promise.all([
+  const [{ me, biz }, lows, reminders, birthdays, ready, drifting, offers, stock, inventory] = (await Promise.all([
     requireBusiness(),
     sql`SELECT id, rating, comment, name, phone, created_at FROM feedback WHERE business_id = ${id} AND rating <= 3 AND NOT resolved ORDER BY created_at DESC LIMIT 30`,
     sql`SELECT id, text, due_on, done FROM reminders WHERE business_id = ${id} AND (NOT done OR due_on >= ${today}::date - 7) ORDER BY done, due_on, id LIMIT 100`,
@@ -44,19 +45,20 @@ export default async function Alerts() {
     sql`SELECT name, stock FROM menu_items WHERE business_id = ${id} AND stock IS NOT NULL AND stock <= 5 AND available ORDER BY stock, name LIMIT 20`,
     inventoryAlerts(id),
   ])) as [Awaited<ReturnType<typeof requireBusiness>>, R[], R[], R[], R[], R[], R[], R[], Awaited<ReturnType<typeof inventoryAlerts>>];
-  const inv = biz.off_modules.includes("inventory") ? null : inventory;
+  const open = (k: AccessKey) => canOpen(me, biz.off_modules, k), edit = (k: AccessKey) => canEdit(me, biz.off_modules, k);
+  const inv = open("inventory") ? inventory : null;
 
   const dueStr = (r: R) => (r.due_on instanceof Date ? r.due_on.toISOString().slice(0, 10) : String(r.due_on).slice(0, 10));
   const due = reminders.filter((r) => !r.done && dueStr(r) <= today);
   const alerts: Alert[] = [
-    ...lows.map((f): Alert => ({
+    ...(open("reviews") ? lows : []).map((f): Alert => ({
       key: `f${f.id}`, tag: "Complaint", tone: "red",
       title: <>{who(f)} rated {Number(f.rating)}★</>,
       detail: String(f.comment || "No comment left."),
       action: (
         <>
           {f.phone ? <a className="linkbtn" href={wa(f.phone, `Hi ${f.name || ""}, sorry about your experience at ${biz.name}. We'd love to make it right.`)} target="_blank" rel="noopener">Call back on WhatsApp</a> : null}
-          <form action={resolveFeedback}><input type="hidden" name="id" value={String(f.id)} /><button className="app-btn sm">Mark handled</button></form>
+          {edit("reviews") && <form action={resolveFeedback}><input type="hidden" name="id" value={String(f.id)} /><button className="app-btn sm">Mark handled</button></form>}
         </>
       ),
     })),
@@ -81,28 +83,28 @@ export default async function Alerts() {
       detail: i.stock > 0 ? `Your low level is ${showQty(i.low, i.unit)}.` : undefined,
       action: <Link className="linkbtn" href={`/app/inventory?tab=${i.stock < 0 ? "count" : "purchases"}`}>{i.stock < 0 ? "Count stock" : "Record purchase"}</Link>,
     })),
-    ...birthdays.map((c): Alert => ({
+    ...(open("customers") ? birthdays : []).map((c): Alert => ({
       key: `b${c.phone}`, tag: "Birthday", tone: "green",
       title: <>{who(c)} {c.is_today ? "has a birthday today" : `· birthday on ${day(c.birthday)}`}</>,
       action: <a className="linkbtn" href={wa(c.phone, `Happy birthday${c.name ? ` ${c.name}` : ""}! 🎂 Wishing you a great year from all of us at ${biz.name}.`)} target="_blank" rel="noopener">Send wishes</a>,
     })),
-    ...offers.map((o): Alert => ({
+    ...(open("offers") ? offers : []).map((o): Alert => ({
       key: `o${o.code}`, tag: "Offer ending", tone: "amber",
       title: <>Coupon {String(o.code)} ends {dueStr({ due_on: o.expires_on }) === today ? "today" : `on ${day(o.expires_on)}`}</>,
       detail: String(o.description || ""),
       action: <Link className="linkbtn" href="/app/offers">Extend or replace</Link>,
     })),
-    ...ready.map((c): Alert => ({
+    ...(open("loyalty") ? ready : []).map((c): Alert => ({
       key: `w${c.phone}`, tag: c.full ? "Reward ready" : "Almost there", tone: "green",
       title: c.full ? <>{who(c)} has {String(c.stamps)} stamps</> : <>{who(c)} is 1 stamp from a reward</>,
       action: <a className="linkbtn" href={wa(c.phone, c.full ? `Hi${c.name ? ` ${c.name}` : ""}, your loyalty card at ${biz.name} is full! Your reward is waiting on your next visit.` : `Hi${c.name ? ` ${c.name}` : ""}, you're just 1 stamp away from your ${biz.reward_text || "reward"} at ${biz.name}! See you soon.`)} target="_blank" rel="noopener">Tell them</a>,
     })),
-    ...drifting.map((c): Alert => ({
+    ...(open("customers") ? drifting : []).map((c): Alert => ({
       key: `d${c.phone}`, tag: "Drifting away", tone: "amber",
       title: <>{who(c)} hasn&apos;t visited since {day(c.last)}</>, detail: `${c.visits} visits before that.`,
       action: <a className="linkbtn" href={wa(c.phone, `Hi${c.name ? ` ${c.name}` : ""}, we miss you at ${biz.name}! Come by this week, we'd love to see you again.`)} target="_blank" rel="noopener">Invite back</a>,
     })),
-    ...stock.map((s): Alert => ({
+    ...(open("qr_menu") ? stock : []).map((s): Alert => ({
       key: `s${s.name}`, tag: "Low stock", tone: "amber",
       title: <>{String(s.name)}: {Number(s.stock)} left</>,
       action: <Link className="linkbtn" href="/app/qr-menu">Update stock</Link>,

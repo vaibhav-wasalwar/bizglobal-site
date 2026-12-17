@@ -4,13 +4,13 @@ import CopyButton from "@/components/CopyButton";
 import Modal from "@/components/Modal";
 import { ConfirmButton } from "../qr-menu/ui";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness, fmtDate } from "@/lib/biz";
+import { bizId, fmtDate, requireModule } from "@/lib/biz";
 import { ensureReplyColumns, gbpConfigured, listLocations, type Loc } from "@/lib/gbp";
 import { aiConfigured } from "@/lib/reply-ai";
 import { addReview, chooseLocation, deleteReview, disconnectGoogle, postToGoogle, saveReply, saveReplySettings, suggest, syncNow } from "./actions";
 
 export const metadata = { title: "Google auto-reply" };
-type Ctx = Awaited<ReturnType<typeof requireBusiness>>;
+type Ctx = Awaited<ReturnType<typeof requireModule>>;
 type R = Record<string, string | number | boolean | Date | null>;
 type SP = { show?: string; g?: string; n?: string; r?: string; pick?: string };
 
@@ -33,7 +33,7 @@ export default async function GoogleReply({ searchParams }: { searchParams: Prom
   const [id, sp] = await Promise.all([bizId(), searchParams, ensureReplyColumns()]);
   const sql = requireSql();
   const [{ me, biz }, [s], reviews] = (await Promise.all([
-    requireBusiness(),
+    requireModule("google"),
     // Creates the settings row on first visit and returns it, in one round trip.
     sql`WITH ins AS (INSERT INTO google_settings (business_id) VALUES (${id}) ON CONFLICT DO NOTHING RETURNING *)
         SELECT * FROM ins UNION ALL SELECT * FROM google_settings WHERE business_id = ${id}`,

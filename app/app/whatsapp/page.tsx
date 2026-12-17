@@ -1,7 +1,7 @@
 import Link from "next/link";
 import ActionForm from "@/components/ActionForm";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness, fmtDate } from "@/lib/biz";
+import { bizId, requireModule, fmtDate } from "@/lib/biz";
 import { AUDIENCES, audience, connected, waLink } from "@/lib/wa";
 import { addStarters, deleteTemplate, draftTemplate, saveAuto, saveConnection, saveTemplate, sendBroadcast } from "./actions";
 import LinkList from "./LinkList";
@@ -18,7 +18,7 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
   const bId = /^\d+$/.test(sp.b || "") ? Number(sp.b) : 0;
   // Everything this page needs, fetched at the same time.
   const [, templates, broadcasts, [settings], [stats], [cust], counts, bcMsgs] = (await Promise.all([
-    requireBusiness(),
+    requireModule("whatsapp"),
     sql`SELECT * FROM wa_templates WHERE business_id = ${id} ORDER BY title`,
     sql`SELECT b.*, t.title FROM broadcasts b LEFT JOIN wa_templates t ON t.id = b.template_id WHERE b.business_id = ${id} ORDER BY b.created_at DESC LIMIT 30`,
     sql`SELECT * FROM wa_settings WHERE business_id = ${id}`,

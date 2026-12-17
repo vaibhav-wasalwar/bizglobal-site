@@ -1,7 +1,7 @@
 import Link from "next/link";
 import ActionForm from "@/components/ActionForm";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness, monthIST, todayIST, inr } from "@/lib/biz";
+import { bizId, requireModule, monthIST, todayIST, inr } from "@/lib/biz";
 import { accountsSummary, EXPENSE_CATS } from "@/lib/accounts";
 import { deleteExpense, saveExpense } from "./actions";
 
@@ -13,7 +13,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const month = /^\d{4}-\d{2}$/.test(sp.month || "") ? sp.month! : monthIST();
   const tab = ["overview", "expenses", "gst"].includes(sp.tab || "") ? sp.tab! : "overview";
   const sql = requireSql();
-  const ctx = requireBusiness();
+  const ctx = requireModule("accounts");
   const [{ biz: b }, s, expenses] = await Promise.all([
     ctx,
     accountsSummary(id, month, ctx.then((c) => !!c.biz.gst_inclusive)),

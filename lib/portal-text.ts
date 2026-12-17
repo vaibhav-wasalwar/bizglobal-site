@@ -57,3 +57,6 @@ export function reqLine(r: { kind: ReqKind; from: string; to: string; amount: nu
   if (r.kind === "profile") return Object.keys(r.details).map((k) => ({ phone: "Mobile", address: "Address", emergency_name: "Emergency contact", emergency_phone: "Emergency number", bank: "Bank account" }[k])).filter(Boolean).join(", ") || "New details";
   return "Message";
 }
+
+/** The biggest document a staff member can send from the staff app. */
+export const STAFF_DOC_MB = 5;

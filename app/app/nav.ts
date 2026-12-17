@@ -1,4 +1,5 @@
-export type NavItem = { href: string; label: string; icon: string; soon?: boolean; sub?: { tab: string; label: string }[] };
+export type NavItem = { href: string; label: string; icon: string; soon?: boolean; owner?: boolean; sub?: { tab: string; label: string }[] };
+// owner: only the owner sees it. Store managers see the modules they were given (lib/access.ts).
 export const INVENTORY_TABS = [{ tab: "stock", label: "Items" }, { tab: "purchases", label: "Purchases" }, { tab: "recipes", label: "Recipes" }, { tab: "waste", label: "Wastage" }, { tab: "count", label: "Stock count" }];
 export const NAV: { title: string; items: NavItem[] }[] = [
   { title: "DAILY", items: [
@@ -26,7 +27,8 @@ export const NAV: { title: string; items: NavItem[] }[] = [
     { href: "/app/accounts", label: "Accounts & GST", icon: "chart" },
   ] },
   { title: "ACCOUNT", items: [
-    { href: "/app/settings", label: "Business settings", icon: "store" },
-    { href: "/app/team", label: "Team & invites", icon: "shield" },
+    { href: "/app/settings", label: "Business settings", icon: "store", owner: true },
+    { href: "/app/team", label: "Team & access", icon: "shield", owner: true },
+    { href: "/app/activity", label: "Activity log", icon: "list", owner: true },
   ] },
 ];

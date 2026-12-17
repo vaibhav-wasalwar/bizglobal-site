@@ -1,14 +1,13 @@
 import ActionForm from "@/components/ActionForm";
 import { saveSettings } from "../actions";
-import { requireBusiness } from "@/lib/biz";
+import { requireOwner } from "@/lib/biz";
 
 export default async function Settings() {
-  const { me, biz } = await requireBusiness();
+  const { biz } = await requireOwner("settings");
   return (
     <>
       <div className="app-top"><div><h1>Business settings</h1></div></div>
       <div className="app-card" style={{ maxWidth: 640 }}>
-        {me.role !== "owner" && <p className="muted">Only the owner can change these.</p>}
         <ActionForm action={saveSettings} submit="Save settings" resetOnSuccess={false}>
           <label>Business name<input name="name" defaultValue={biz.name} required maxLength={160} /></label>
           <label>City<input name="city" defaultValue={biz.city} maxLength={80} /></label>

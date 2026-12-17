@@ -4,13 +4,10 @@ import { redirect } from "next/navigation";
 import { requireSql } from "./db";
 import { COOKIE as ADMIN_COOKIE, verifySession } from "./auth";
 import { sessionClaims } from "./users";
+import { isLeadRole, isRole, roleLabel, ROLES, type Role } from "./team-roles";
 
 // ── Roles ────────────────────────────────────────────────
-export const ROLES = ["admin", "manager", "sales", "support"] as const;
-export type Role = (typeof ROLES)[number];
-export const ROLE_LABEL: Record<Role, string> = { admin: "Super admin", manager: "Manager", sales: "Sales", support: "Support" };
-export const roleLabel = (r: string) => ROLE_LABEL[r as Role] ?? r;
-export const isRole = (r: unknown): r is Role => ROLES.includes(r as Role);
+export { ROLES, ROLE_LABEL, roleLabel, isRole, isLeadRole, MEMBER_ROLES, type Role } from "./team-roles";
 
 // ── Permissions ──────────────────────────────────────────
 // Modules have a level; sensitive actions are yes / no.
@@ -42,8 +39,12 @@ export const isActionPerm = (k: string) => ACTION_PERMS.some((a) => a.key === k)
 type Matrix = Record<Exclude<Role, "admin">, Record<PermKey, string>>;
 /** Starting permissions. The super admin can change them on the Team & roles page. The super admin role always has everything. */
 export const DEFAULTS: Matrix = {
-  manager: { dashboard: "full", leads: "full", followups: "full", businesses: "all", modules: "full", payments: "all", tickets: "full", team: "view", audit: "view",
+  manager: { dashboard: "full", leads: "full", followups: "full", businesses: "all", modules: "full", payments: "all", tickets: "full", team: "own", audit: "view",
              login_as: "yes", record_payment: "yes", discount: "no", export: "yes", delete: "no" },
+  project_manager: { dashboard: "view", leads: "view", followups: "all", businesses: "all", modules: "all", payments: "view", tickets: "all", team: "view", audit: "none",
+             login_as: "yes", record_payment: "no", discount: "no", export: "no", delete: "no" },
+  developer: { dashboard: "view", leads: "none", followups: "none", businesses: "view", modules: "view", payments: "none", tickets: "all", team: "none", audit: "view",
+             login_as: "no", record_payment: "no", discount: "no", export: "no", delete: "no" },
   sales:   { dashboard: "own", leads: "own", followups: "own", businesses: "view", modules: "none", payments: "view", tickets: "view", team: "none", audit: "none",
              login_as: "no", record_payment: "no", discount: "no", export: "no", delete: "no" },
   support: { dashboard: "own", leads: "none", followups: "own", businesses: "view", modules: "none", payments: "none", tickets: "own", team: "none", audit: "none",
@@ -55,8 +56,10 @@ const ALL_FULL = Object.fromEntries([...MODULE_PERMS, ...ACTION_PERMS].map((p) =
 /** The whole matrix: defaults with the saved changes on top. */
 export async function loadMatrix(): Promise<Record<Role, Perms>> {
   const rows = (await requireSql()`SELECT role, action, level FROM role_permissions`) as { role: string; action: string; level: string }[];
-  const m = { admin: { ...ALL_FULL }, manager: { ...DEFAULTS.manager }, sales: { ...DEFAULTS.sales }, support: { ...DEFAULTS.support } } as Record<Role, Perms>;
+  const m = Object.fromEntries(ROLES.map((r) => [r, { ...(r === "admin" ? ALL_FULL : DEFAULTS[r]) }])) as Record<Role, Perms>;
   for (const r of rows) if (r.role !== "admin" && isRole(r.role) && r.action in m[r.role]) m[r.role][r.action as PermKey] = r.level;
+  // Only the super admin and managers can ever change team members.
+  for (const r of ROLES) if (!isLeadRole(r) && canEdit(m[r], "team")) m[r].team = "view";
   return m;
 }
 
@@ -96,6 +99,13 @@ export async function requirePerm(key: PermKey, mode: "view" | "edit" = "view") 
   const t = await requireTeam();
   if (!(mode === "view" ? canView : canEdit)(t.perms, key)) redirect(`/team?denied=${key}`);
   return t;
+}
+
+/** Can this person change that team member? Managers: never a super admin or manager, and only their own team when the level is "Own only". */
+export function canManageMember(me: TeamMe, perms: Perms, m: { role: unknown; manager_id: unknown }) {
+  if (me.role === "admin") return true;
+  if (me.role !== "manager" || !canEdit(perms, "team") || isLeadRole(String(m.role))) return false;
+  return seesAll(perms, "team") || (me.id !== null && Number(m.manager_id) === me.id);
 }
 
 // ── Audit log ────────────────────────────────────────────

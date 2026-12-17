@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
-import { apiBusiness } from "@/lib/biz";
+import { apiModule } from "@/lib/biz";
+import { logActivity } from "@/lib/activity";
 import { requireSql } from "@/lib/db";
 import { billForEdit, updateBill, type BillInput } from "@/lib/billing";
 import { fail, ok } from "@/lib/api";
 
 // GET: the bill for the receipt, or ?edit=1 for reopening it in the POS to add items.
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await apiBusiness("pos");
-  if (!ctx) return fail("Please sign in again.", 401);
+  const ctx = await apiModule("view", "pos");
+  if (ctx instanceof Response) return ctx;
   const { id } = await params;
   if (new URL(req.url).searchParams.get("edit")) {
     const r = await billForEdit(ctx.biz, Number(id));
@@ -24,13 +25,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
 // POST: add/change items on a saved bill (same bill number). {preview:true} only works out totals.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await apiBusiness("pos");
-  if (!ctx) return fail("Please sign in again.", 401);
-  const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as BillInput & { preview?: boolean };
+  const ctx = await apiModule(body.preview ? "view" : "full", "pos");
+  if (ctx instanceof Response) return ctx;
+  const { id } = await params;
   try {
     const r = await updateBill(ctx.biz, Number(id), body);
     if (r.error) return fail(r.error);
+    if (!body.preview && "bill_no" in r) logActivity(ctx.me, "pos", `Changed bill ${r.bill_no}`);
     return ok(r as Record<string, unknown>);
   } catch (e) {
     console.error("[api] bill update", (e as Error)?.message);

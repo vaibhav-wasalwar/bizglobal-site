@@ -1,12 +1,11 @@
 import { requireSql } from "./db";
 import type { User } from "./users";
+import { levelOf } from "./access";
 
-/** Staff salaries and documents: the owner, plus logins the owner allowed on Team & invites. */
-export async function canSeePrivate(me: User) {
-  if (me.role === "owner") return true;
-  const [r] = await requireSql()`SELECT staff_private FROM users WHERE id = ${me.id} AND active`;
-  return r?.staff_private === true;
-}
+/** Staff salaries and documents: the owner, plus store managers the owner gave Salary on Team & access. */
+export const canSeePrivate = async (me: User) => levelOf(me, "salary") !== "none";
+/** Changing them, paying salaries and sending staff app invites needs Full. */
+export const canEditPrivate = async (me: User) => levelOf(me, "salary") === "full";
 
 export const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 export const longDay = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });

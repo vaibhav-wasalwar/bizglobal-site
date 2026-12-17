@@ -2,6 +2,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { requireSql } from "./db";
 import { cookieOpts, sign, verify } from "./session";
+import type { Access } from "./access";
 
 export type Kind = "business" | "team" | "customer";
 export const KINDS: Kind[] = ["business", "team", "customer"];
@@ -12,6 +13,7 @@ export const TEAM_MAX_AGE = 60 * 60 * 12; // team sessions end after 12 hours
 export type User = {
   id: number; kind: Kind; role: string; name: string; email: string | null; phone: string | null;
   business_id: number | null; business_name?: string | null;
+  access?: Access; // business logins: what the owner lets this person open (lib/access.ts)
 };
 
 /** Accepts "+91 98765 43210", "9876543210" etc. Returns digits with country code, or "" if invalid. */
@@ -35,8 +37,8 @@ export async function startUserSession(user: { id: number; kind: Kind }) {
   const sql = requireSql();
   const [row] = await sql`UPDATE users SET last_login_at = now(), failed_logins = 0, locked_until = NULL WHERE id = ${user.id} RETURNING business_id, session_version`;
   const bid = user.kind === "business" && row?.business_id ? Number(row.business_id) : null;
-  // Team logins carry their session version: switching a member off or resetting the password bumps it, which signs them out everywhere.
-  const sv = user.kind === "team" ? Number(row?.session_version || 1) : undefined;
+  // Team and business logins carry their session version: switching a login off or setting a new password bumps it, which signs them out everywhere.
+  const sv = user.kind !== "customer" ? Number(row?.session_version || 1) : undefined;
   const maxAge = user.kind === "team" ? TEAM_MAX_AGE : USER_MAX_AGE;
   const token = await sign({ uid: user.id, kind: user.kind, ...(bid ? { bid } : {}), ...(sv ? { sv } : {}) }, maxAge);
   (await cookies()).set(USER_COOKIE, token, cookieOpts(maxAge));
@@ -59,6 +61,6 @@ export const currentUser = cache(async (): Promise<User | null> => {
     SELECT u.id, u.kind, u.role, u.name, u.email, u.phone, u.business_id, b.name AS business_name
     FROM users u LEFT JOIN businesses b ON b.id = u.business_id
     WHERE u.id = ${data.uid} AND u.kind = ${data.kind} AND u.active
-      AND (u.kind <> 'team' OR u.session_version = ${data.sv ?? 1})`;
+      AND (u.kind = 'customer' OR u.session_version = ${data.sv ?? 1})`;
   return (rows[0] as User) ?? null;
 });

@@ -2,7 +2,7 @@ import { ConfirmButton } from "../qr-menu/ui";
 import ActionForm from "@/components/ActionForm";
 import CopyButton from "@/components/CopyButton";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness, fmtDate } from "@/lib/biz";
+import { bizId, fmtDate, requireModule } from "@/lib/biz";
 import { seedKeywords } from "@/lib/seo";
 import { addKeyword, deleteContent, deleteKeyword, generateContent, saveContent, saveProfile, applyDescription } from "./actions";
 
@@ -14,12 +14,12 @@ export default async function Seo({ searchParams }: { searchParams: Promise<{ ki
   const [id, sp] = await Promise.all([bizId(), searchParams]);
   const sql = requireSql();
   const [{ me }, [b], keywords, content] = (await Promise.all([
-    requireBusiness(),
+    requireModule("seo"),
     sql`SELECT category, description, city, google_review_url, (SELECT max(created_at) FROM seo_content WHERE business_id = ${id} AND kind = 'google_post') AS last_post,
            (SELECT count(*) FROM google_reviews WHERE business_id = ${id} AND reply = '')::int AS unreplied FROM businesses WHERE id = ${id}`,
     sql`SELECT id, keyword FROM keywords WHERE business_id = ${id} ORDER BY id`,
     sql`SELECT * FROM seo_content WHERE business_id = ${id} ORDER BY created_at DESC LIMIT 30`,
-  ])) as [Awaited<ReturnType<typeof requireBusiness>>, R[], R[], R[]];
+  ])) as [Awaited<ReturnType<typeof requireModule>>, R[], R[], R[]];
   const desc = String(b.description || "").toLowerCase();
   const have = new Set(keywords.map((k) => String(k.keyword)));
   const suggestions = seedKeywords(String(b.category || ""), String(b.city || "")).filter((k) => !have.has(k)).slice(0, 16);

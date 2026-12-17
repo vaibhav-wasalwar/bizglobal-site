@@ -1,13 +1,13 @@
 import Link from "next/link";
 import ActionForm from "@/components/ActionForm";
 import { logVisit } from "../actions";
-import { requireBusiness } from "@/lib/biz";
+import { requireModule } from "@/lib/biz";
 import { requireSql } from "@/lib/db";
 import { program, progressLine } from "@/lib/loyalty";
 import { normalizePhone } from "@/lib/users";
 
 export default async function LogVisit({ searchParams }: { searchParams: Promise<{ phone?: string; scan?: string }> }) {
-  const { biz } = await requireBusiness();
+  const { biz } = await requireModule("customers");
   const { phone = "", scan } = await searchParams;
   const p = program(biz);
   const ph = phone ? normalizePhone(phone) : "";

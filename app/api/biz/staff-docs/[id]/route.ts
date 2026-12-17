@@ -1,16 +1,16 @@
-import { apiBusiness } from "@/lib/biz";
+import { apiModule } from "@/lib/biz";
 import { fail, ok } from "@/lib/api";
 import { requireSql } from "@/lib/db";
 import { r2Delete } from "@/lib/r2";
-import { canSeePrivate } from "@/lib/staff";
+import { canEditPrivate, canSeePrivate } from "@/lib/staff";
 import { sendDoc } from "@/lib/staff-docs";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-async function find(params: Ctx["params"]) {
-  const ctx = await apiBusiness("staff");
-  if (!ctx) return { error: fail("Please sign in again.", 401) };
-  if (!(await canSeePrivate(ctx.me))) return { error: fail("Only the owner, or people they allow, can open staff documents.", 403) };
+async function find(params: Ctx["params"], need: "view" | "full") {
+  const ctx = await apiModule(need, "staff");
+  if (ctx instanceof Response) return { error: ctx };
+  if (!(await (need === "full" ? canEditPrivate : canSeePrivate)(ctx.me))) return { error: fail("Only the owner, or people they allow, can open staff documents.", 403) };
   const { id } = await params;
   const [doc] = /^[0-9a-f-]{36}$/.test(id) ? await requireSql()`
     SELECT d.id, d.staff_id, d.file_name, d.mime, d.storage, d.file_key, t.name AS doc FROM staff_documents d JOIN staff_doc_types t ON t.id = d.doc_type_id
@@ -23,7 +23,7 @@ async function find(params: Ctx["params"]) {
 
 /** View a document, or download it with ?download=1. */
 export async function GET(req: Request, { params }: Ctx) {
-  const r = await find(params);
+  const r = await find(params, "view");
   if (r.error) return r.error;
   const { doc, log } = r;
   const download = new URL(req.url).searchParams.has("download");
@@ -33,7 +33,7 @@ export async function GET(req: Request, { params }: Ctx) {
 }
 
 export async function DELETE(_req: Request, { params }: Ctx) {
-  const r = await find(params);
+  const r = await find(params, "full");
   if (r.error) return r.error;
   const { doc, log } = r;
   const sql = requireSql();

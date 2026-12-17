@@ -40,6 +40,7 @@ export default function Board({ initial }: { initial: Order[] }) {
   const [orders, setOrders] = useState(initial);
   const [sound, setSound] = useState(true);
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [err, setErr] = useState("");
   const [, tick] = useState(0);
   const seen = useRef(new Set(initial.map((o) => o.id)));
   const soundRef = useRef(sound);
@@ -62,7 +63,8 @@ export default function Board({ initial }: { initial: Order[] }) {
     if (status === "cancelled" && confirmId !== o.id) { setConfirmId(o.id); setTimeout(() => setConfirmId((c) => (c === o.id ? null : c)), 4000); return; }
     setConfirmId(null);
     setOrders((l) => l.map((x) => (x.id === o.id ? { ...x, status } : x)));
-    await fetch(`/api/biz/orders/${o.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+    const r = await fetch(`/api/biz/orders/${o.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) }).then((x) => x.json()).catch(() => ({ error: "Could not save. Check the internet and try again." }));
+    setErr(r.error || "");
     reload(); router.refresh();
   }
   function bill(o: Order) {
@@ -90,6 +92,7 @@ export default function Board({ initial }: { initial: Order[] }) {
         </div>
       </div>
 
+      {err && <div className="msg err" role="alert" style={{ marginBottom: 16 }}>{err}</div>}
       <div className="ord-stats">
         <div className="app-card"><span>Orders today</span><b>{todays.length}</b></div>
         <div className="app-card"><span>Sales today</span><b>{rs(qrSales)}</b><small>from QR orders</small></div>

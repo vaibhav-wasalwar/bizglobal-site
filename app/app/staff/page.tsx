@@ -2,7 +2,7 @@ import Link from "next/link";
 import ActionForm from "@/components/ActionForm";
 import Modal from "@/components/Modal";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness, todayIST } from "@/lib/biz";
+import { bizId, requireModule, todayIST } from "@/lib/biz";
 import { canSeePrivate, docTypes } from "@/lib/staff";
 import { markAttendance, saveStaff } from "./actions";
 import DocList from "./DocList";
@@ -17,7 +17,7 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date || "") ? sp.date! : todayIST();
   const month = date.slice(0, 7);
   const sql = requireSql();
-  const [{ me }, rows] = await Promise.all([requireBusiness(), sql`
+  const [{ me }, rows] = await Promise.all([requireModule("staff"), sql`
     SELECT s.id, s.name, s.phone, s.role, s.active, a.status, a.check_in,
       (SELECT coalesce(sum(CASE WHEN x.status IN ('present','leave') THEN 1 WHEN x.status = 'half' THEN 0.5 ELSE 0 END), 0)
          FROM attendance x WHERE x.staff_id = s.id AND to_char(x.date, 'YYYY-MM') = ${month}) AS days_month,

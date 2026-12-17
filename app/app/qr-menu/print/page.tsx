@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness } from "@/lib/biz";
+import { bizId, requireModule } from "@/lib/biz";
 import { qrDataUrl, siteOrigin } from "@/lib/qr";
 import { standeeSize } from "@/lib/standee";
 import { loadStandee } from "@/lib/standee-db";
@@ -13,7 +13,7 @@ export const metadata = { title: "Print QR codes" };
 export default async function PrintQrs({ searchParams }: { searchParams: Promise<{ size?: string }> }) {
   const id = await bizId();
   const [{ biz }, tables, origin, { s, logo }, { size: sz }] = await Promise.all([
-    requireBusiness(),
+    requireModule("qr_menu"),
     requireSql()`SELECT name FROM dining_tables WHERE business_id = ${id} ORDER BY length(name), name`,
     siteOrigin(),
     loadStandee(id),

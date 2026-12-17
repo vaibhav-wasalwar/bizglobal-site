@@ -3,8 +3,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSql } from "@/lib/db";
 import { requireModule, todayIST } from "@/lib/biz";
+import { logActivity } from "@/lib/activity";
 import { normalizePhone } from "@/lib/users";
-import { canSeePrivate, isDay, longDay } from "@/lib/staff";
+import { canEditPrivate, isDay, longDay } from "@/lib/staff";
 import type { ActionState } from "../actions";
 
 const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max);
@@ -13,7 +14,7 @@ const DENIED = "Only the owner, or people they allow, can do this.";
 
 /** Add a staff member, or edit details (not salary: that goes through changeSalary, so the history stays right). */
 export async function saveStaff(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireModule("staff");
+  const { me, biz } = await requireModule("staff", "full");
   const name = str(f, "name", 80), role = str(f, "role", 80);
   if (!name) return { error: "Name is required." };
   const phoneRaw = str(f, "phone", 30);
@@ -30,31 +31,35 @@ export async function saveStaff(_: ActionState, f: FormData): Promise<ActionStat
     if (left && joined && left < joined) return { error: "The leaving date is before the joining date." };
     await sql`UPDATE staff SET name = ${name}, phone = ${phone}, role = ${role}, joined_on = ${joined}::date, active = ${active}, left_on = ${left}::date
               WHERE id = ${id} AND business_id = ${biz.id}`;
+    logActivity(me, "staff", `Changed details of ${name}${active ? "" : " (left)"}`);
     revalidatePath("/app", "layout");
     redirect(`/app/staff/${id}`);
   }
   const salary = Math.round(Number(f.get("monthly_salary")) || 0);
   if (salary < 0 || salary > MAX_SALARY) return { error: "That salary doesn't look right." };
-  const pay = salary && (await canSeePrivate(me)) ? salary : 0;
+  const pay = salary && (await canEditPrivate(me)) ? salary : 0;
   await sql`WITH s AS (
       INSERT INTO staff (business_id, name, phone, role, monthly_salary, joined_on) VALUES (${biz.id}, ${name}, ${phone}, ${role}, ${pay}, ${joined}::date)
       RETURNING id, business_id, monthly_salary)
     INSERT INTO staff_salary_history (business_id, staff_id, monthly_salary, effective_from, reason, changed_by, changed_by_name)
     SELECT business_id, id, monthly_salary, LEAST(${joined}::date, ${todayIST()}::date), 'Starting salary', ${me.id}, ${me.name || "Owner"} FROM s WHERE monthly_salary > 0`;
   revalidatePath("/app", "layout");
+  logActivity(me, "staff", `Added staff: ${name}`);
   return { ok: true, message: `${name} added.` };
 }
 
 export async function markAttendance(f: FormData) {
-  const { biz } = await requireModule("staff");
+  const { me, biz } = await requireModule("staff", "full");
   const status = str(f, "status", 10);
   const date = str(f, "date", 10);
   if (!["present", "absent", "half", "leave"].includes(status) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
   const now = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(11, 16);
   const checkIn = status === "present" || status === "half" ? now : null;
-  await requireSql()`INSERT INTO attendance (business_id, staff_id, date, status, check_in)
+  const [a] = await requireSql()`INSERT INTO attendance (business_id, staff_id, date, status, check_in)
     SELECT ${biz.id}, id, ${date}::date, ${status}, ${checkIn} FROM staff WHERE id = ${Number(f.get("staff_id"))} AND business_id = ${biz.id}
-    ON CONFLICT (staff_id, date) DO UPDATE SET status = excluded.status, check_in = coalesce(attendance.check_in, excluded.check_in)`;
+    ON CONFLICT (staff_id, date) DO UPDATE SET status = excluded.status, check_in = coalesce(attendance.check_in, excluded.check_in)
+    RETURNING (SELECT name FROM staff WHERE id = staff_id) AS name`;
+  if (a) logActivity(me, "staff", `Marked ${a.name} ${status === "half" ? "half day" : status === "leave" ? "on leave" : status}${date === todayIST() ? "" : ` for ${longDay(date)}`}`);
   revalidatePath("/app", "layout");
 }
 
@@ -65,8 +70,8 @@ const syncSalary = (sql: ReturnType<typeof requireSql>, id: number, biz: number)
   WHERE s.id = ${id} AND s.business_id = ${biz}`;
 
 export async function changeSalary(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireModule("staff");
-  if (!(await canSeePrivate(me))) return { error: DENIED };
+  const { me, biz } = await requireModule("staff", "full");
+  if (!(await canEditPrivate(me))) return { error: DENIED };
   const id = Number(f.get("staff_id")) || 0;
   const salary = Math.round(Number(f.get("monthly_salary")) || 0);
   const from = str(f, "effective_from", 10);
@@ -88,13 +93,14 @@ export async function changeSalary(_: ActionState, f: FormData): Promise<ActionS
     syncSalary(sql, id, biz.id),
   ]);
   revalidatePath("/app", "layout");
+  logActivity(me, "staff", `Changed salary of ${s.name} to ₹${salary.toLocaleString("en-IN")}`);
   return { ok: true, message: `Saved: ₹${salary.toLocaleString("en-IN")} a month from ${longDay(from)}.` };
 }
 
 /** Removes a salary entry made by mistake. The last remaining one stays. */
 export async function removeSalaryEntry(f: FormData) {
-  const { me, biz } = await requireModule("staff");
-  if (!(await canSeePrivate(me))) return;
+  const { me, biz } = await requireModule("staff", "full");
+  if (!(await canEditPrivate(me))) return;
   const id = Number(f.get("staff_id")) || 0;
   const sql = requireSql();
   await sql.transaction([
@@ -102,12 +108,13 @@ export async function removeSalaryEntry(f: FormData) {
         AND (SELECT count(*) FROM staff_salary_history WHERE staff_id = ${id}) > 1`,
     syncSalary(sql, id, biz.id),
   ]);
+  logActivity(me, "staff", "Removed a salary entry");
   revalidatePath("/app", "layout");
 }
 
 export async function addDocType(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireModule("staff");
-  if (!(await canSeePrivate(me))) return { error: DENIED };
+  const { me, biz } = await requireModule("staff", "full");
+  if (!(await canEditPrivate(me))) return { error: DENIED };
   const name = str(f, "name", 60);
   if (name.length < 2) return { error: "Write the document's name." };
   const sql = requireSql();
@@ -116,13 +123,15 @@ export async function addDocType(_: ActionState, f: FormData): Promise<ActionSta
   await sql`INSERT INTO staff_doc_types (business_id, name, required) VALUES (${biz.id}, ${name}, ${f.get("required") === "on"})
     ON CONFLICT (business_id, lower(name)) DO UPDATE SET active = true, name = excluded.name, required = excluded.required`;
   revalidatePath("/app/staff", "layout");
+  logActivity(me, "staff", `Added required document: ${name}`);
   return { ok: true, message: `${name} is on the list.` };
 }
 
 /** Takes a document off the list. Files already uploaded for it stay on the staff profiles. */
 export async function removeDocType(f: FormData) {
-  const { me, biz } = await requireModule("staff");
-  if (!(await canSeePrivate(me))) return;
-  await requireSql()`UPDATE staff_doc_types SET active = false WHERE id = ${Number(f.get("id")) || 0} AND business_id = ${biz.id}`;
+  const { me, biz } = await requireModule("staff", "full");
+  if (!(await canEditPrivate(me))) return;
+  const [d] = await requireSql()`UPDATE staff_doc_types SET active = false WHERE id = ${Number(f.get("id")) || 0} AND business_id = ${biz.id} RETURNING name`;
+  if (d) logActivity(me, "staff", `Removed required document: ${d.name}`);
   revalidatePath("/app/staff", "layout");
 }

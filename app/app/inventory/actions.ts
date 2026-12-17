@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { requireSql } from "@/lib/db";
 import { requireModule, todayIST } from "@/lib/biz";
+import { logActivity } from "@/lib/activity";
 import { addItem, cancelPurchase, closeBatch, listItems, logWaste, saveCount, savePurchase, undoWaste, WASTE_REASONS, HOUR, type Counted, type PurchaseLine } from "@/lib/inventory";
 import { isUnit, lifeHours, showQty, toBase, UNITS } from "@/lib/stock-units";
 import { GROUPS, nextCode } from "@/lib/stock-art";
@@ -16,7 +17,7 @@ function rows(f: FormData, k: string): Record<string, unknown>[] {
 }
 
 export async function saveItem(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   const id = Number(f.get("id")) || 0;
   const name = str(f, "name", 80);
   if (!name) return { error: "Write the item's name." };
@@ -42,28 +43,31 @@ export async function saveItem(_: ActionState, f: FormData): Promise<ActionState
   const cost = price / UNITS[unit].bigSize;
   if (id) {
     await sql`UPDATE inventory_items SET cost = ${cost}, name = ${name}, code = ${code}, item_group = ${group}, photo = ${photo}, low_level = ${low}, shelf_life_hours = ${life} WHERE id = ${id} AND business_id = ${biz.id}`;
+    logActivity(me, "inventory", `Changed item: ${name}`);
     return done("Saved. A new shelf life counts for stock you add from now on.");
   }
   const qty = str(f, "qty") ? toBase(str(f, "qty"), big, unit) : 0;
   if (qty === null) return { error: "Stock on the shelf should be a number, 0 or more." };
   await addItem(biz.id, me.id, { name, code, group, photo, unit, low, life, qty, cost });
+  logActivity(me, "inventory", `Added item: ${name}`);
   return done(`${name} added.`);
 }
 
 /** Takes an item off the list, and out of every recipe. Its past wastage and purchases stay in the totals. */
 export async function removeItem(f: FormData) {
-  const { biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   const id = Number(f.get("id")) || 0;
   const sql = requireSql();
-  await sql.transaction([
-    sql`UPDATE inventory_items SET active = false WHERE id = ${id} AND business_id = ${biz.id}`,
+  const [gone] = await sql.transaction([
+    sql`UPDATE inventory_items SET active = false WHERE id = ${id} AND business_id = ${biz.id} RETURNING name`,
     sql`DELETE FROM recipe_lines WHERE item_id = ${id} AND business_id = ${biz.id}`,
   ]);
+  if (gone[0]) logActivity(me, "inventory", `Removed item: ${gone[0].name}`);
   revalidatePath("/app", "layout");
 }
 
 export async function addPurchase(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   const date = str(f, "date", 10), today = todayIST();
   if (!/^20\d{2}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) return { error: "Pick the purchase date." };
   if (date > today) return { error: "The purchase date can't be in the future." };
@@ -83,17 +87,20 @@ export async function addPurchase(_: ActionState, f: FormData): Promise<ActionSt
   if (!lines.length) return { error: "Add at least one item you bought." };
   const mode = ["cash", "upi", "bank", "card"].includes(str(f, "mode")) ? str(f, "mode") : "cash";
   await savePurchase(biz.id, me.id, { supplier: str(f, "supplier", 120), bill_no: str(f, "bill_no", 60), date, received, lines, expense: f.get("expense") === "on" ? mode : null });
+  const bought = lines.slice(0, 3).map((l) => { const it = items.get(l.item_id)!; return `${it.name}, ${showQty(l.qty, it.unit)}`; }).join("; ");
+  logActivity(me, "inventory", `Added purchase: ${bought}${lines.length > 3 ? ` and ${lines.length - 3} more` : ""}`);
   return done(`Purchase saved. ${lines.length === 1 ? `${items.get(lines[0].item_id)!.name} is` : `${lines.length} items are`} in stock.`);
 }
 
 export async function removePurchase(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   const ok = await cancelPurchase(biz.id, me.id, Number(f.get("id")) || 0);
+  if (ok) logActivity(me, "inventory", "Removed a purchase");
   return ok ? done("Removed.") : { error: "Some of it is already used, so it can't be removed. Correct it with a stock count." };
 }
 
 export async function saveRecipe(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   const dish = Number(f.get("dish")) || 0;
   const sql = requireSql();
   const [m] = await sql`SELECT name FROM menu_items WHERE id = ${dish} AND business_id = ${biz.id}`;
@@ -113,11 +120,12 @@ export async function saveRecipe(_: ActionState, f: FormData): Promise<ActionSta
     sql`DELETE FROM recipe_lines WHERE menu_item_id = ${dish} AND business_id = ${biz.id}`,
     sql`INSERT INTO recipe_lines (business_id, menu_item_id, item_id, qty) SELECT ${biz.id}, ${dish}, x.item_id, x.qty FROM jsonb_to_recordset(${json}::jsonb) AS x(item_id bigint, qty numeric)`,
   ]);
+  logActivity(me, "inventory", `${lines.size ? "Changed" : "Cleared"} the recipe of ${m.name}`);
   return done(lines.size ? "Recipe saved. New bills for this dish now reduce stock." : "Recipe cleared. This dish no longer reduces stock.");
 }
 
 export async function addWaste(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   const it = (await listItems(biz.id)).find((i) => i.id === Number(f.get("item_id")));
   if (!it) return { error: "Pick an item." };
   const qty = toBase(str(f, "qty"), f.get("unit"), it.unit);
@@ -125,25 +133,28 @@ export async function addWaste(_: ActionState, f: FormData): Promise<ActionState
   if (qty > it.stock) return { error: it.stock > 0 ? `You only have ${showQty(it.stock, it.unit)} of ${it.name} in stock. If there is more on the shelf, do a stock count first.` : `${it.name} has no stock here. Do a stock count first.` };
   const reason = WASTE_REASONS.includes(str(f, "reason")) ? str(f, "reason") : "Other";
   await logWaste(biz.id, me.id, it.id, qty, reason);
+  logActivity(me, "inventory", `Logged waste: ${it.name}, ${showQty(qty, it.unit)} (${reason})`);
   return done(`${showQty(qty, it.unit)} of ${it.name} logged as waste.`);
 }
 
 export async function removeWaste(f: FormData) {
-  const { me, biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   const ref = str(f, "ref", 36);
   if (!/^[0-9a-f-]{36}$/i.test(ref)) return;
   await undoWaste(biz.id, me.id, ref);
+  logActivity(me, "inventory", "Removed a waste entry");
   revalidatePath("/app", "layout");
 }
 
 export async function finishBatch(f: FormData) {
-  const { me, biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   await closeBatch(biz.id, me.id, Number(f.get("id")) || 0, f.get("how") === "waste");
+  logActivity(me, "inventory", f.get("how") === "waste" ? "Moved an expiring batch to waste" : "Marked a batch as used up");
   revalidatePath("/app", "layout");
 }
 
 export async function countStock(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireModule("inventory");
+  const { me, biz } = await requireModule("inventory", "full");
   const list: Counted[] = [];
   for (const it of await listItems(biz.id)) {
     const v = str(f, `c_${it.id}`, 20);
@@ -154,5 +165,6 @@ export async function countStock(_: ActionState, f: FormData): Promise<ActionSta
   }
   if (!list.length) return { error: "Type what is on the shelf for at least one item." };
   await saveCount(biz.id, me.id, list);
+  logActivity(me, "inventory", `Saved a stock count for ${list.length} ${list.length === 1 ? "item" : "items"}`);
   return done(`Count saved for ${list.length} ${list.length === 1 ? "item" : "items"}. Stock now matches your shelf.`);
 }

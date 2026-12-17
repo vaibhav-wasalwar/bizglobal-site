@@ -4,7 +4,7 @@ import Modal from "@/components/Modal";
 import { ConfirmButton } from "../qr-menu/ui";
 import { deleteCoupon, saveAutoOffers, saveCoupon, toggleCoupon } from "../actions";
 import { requireSql } from "@/lib/db";
-import { bizId, inr, requireBusiness } from "@/lib/biz";
+import { bizId, inr, requireModule } from "@/lib/biz";
 import { couponStatus, FOR_WHOM } from "@/lib/loyalty";
 
 export const metadata = { title: "Offers & coupons" };
@@ -23,12 +23,12 @@ export default async function Offers({ searchParams }: { searchParams: Promise<{
   const [id, sp] = await Promise.all([bizId(), searchParams]);
   const sql = requireSql();
   const [{ biz }, rows, [st]] = (await Promise.all([
-    requireBusiness(),
+    requireModule("offers"),
     sql`SELECT * FROM coupons WHERE business_id = ${id} ORDER BY active DESC, created_at DESC`,
     sql`SELECT count(*) FILTER (WHERE coupon_code IS NOT NULL)::int AS used, coalesce(sum(discount) FILTER (WHERE coupon_code IS NOT NULL AND NOT reward_redeemed AND points_redeemed = 0), 0)::int AS given,
                coalesce(sum(amount) FILTER (WHERE coupon_code IS NOT NULL), 0)::int AS sales
         FROM visits WHERE business_id = ${id} AND created_at > now() - interval '30 days'`,
-  ])) as [Awaited<ReturnType<typeof requireBusiness>>, R[], R[]];
+  ])) as [Awaited<ReturnType<typeof requireModule>>, R[], R[]];
   const live = rows.filter((c) => couponStatus(c as never).label === "Live");
   const ed = sp.edit === "new" ? { ...(PRESETS[sp.preset || ""] || {}), active: true, show_in_app: true } as R : sp.edit ? rows.find((c) => String(c.id) === sp.edit) : undefined;
   const autoPick = (name: string, cur: number | null, label: string, help: string) => (

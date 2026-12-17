@@ -1,8 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useApi } from "./useApi";
+import { ROLE_LABEL, ROLES } from "@/lib/team-roles";
 
-export function AddTeamMember() {
+export function AddTeamMember({ managers }: { managers: { id: number; name: string }[] }) {
   const api = useApi();
   const router = useRouter();
   return (
@@ -19,9 +20,12 @@ export function AddTeamMember() {
       <div className="row">
         <label>WhatsApp number (optional, for code sign-in)<input name="phone" type="tel" placeholder="98xxxxxxxx" /></label>
         <label>Role
-          <select name="role" defaultValue="sales"><option value="sales">Sales</option><option value="support">Support</option><option value="manager">Manager</option><option value="admin">Super admin</option></select>
+          <select name="role" defaultValue="manager">{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
         </label>
       </div>
+      <label>Works under (not needed for a manager)
+        <select name="manager_id" defaultValue=""><option value="">No manager</option>{managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+      </label>
       <label>Starting password (min 8 characters; share it with them privately)<input name="password" type="text" required minLength={8} autoComplete="off" /></label>
       {api.error && <div className="msg err">{api.error}</div>}
       <button className="btn btn-primary" disabled={api.busy}>{api.busy ? "Adding…" : "Add team login"}</button>

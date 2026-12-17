@@ -1,7 +1,6 @@
 import ActionForm from "@/components/ActionForm";
-import { bizId, requireBusiness, monthIST, inr } from "@/lib/biz";
+import { bizId, requireModule, monthIST, inr } from "@/lib/biz";
 import { payroll } from "@/lib/payroll";
-import { canSeePrivate } from "@/lib/staff";
 import { addAdvance, deleteAdvance, paySalary, undoPay } from "./actions";
 
 export const metadata = { title: "Salary" };
@@ -9,11 +8,7 @@ export const metadata = { title: "Salary" };
 export default async function Salary({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const [id, sp] = await Promise.all([bizId(), searchParams]);
   const month = /^\d{4}-\d{2}$/.test(sp.month || "") ? sp.month! : monthIST();
-  const { me } = await requireBusiness();
-  if (!(await canSeePrivate(me))) return (
-    <><div className="app-top"><h1>Salary</h1></div>
-      <div className="app-card"><p className="muted" style={{ margin: 0 }}>Only the owner, or people they allow, can see salaries. The owner can allow you under Team &amp; invites.</p></div></>
-  );
+  await requireModule("salary");
   const { rows, advances, dim } = await payroll(id, month);
   const paid = rows.reduce((s, r) => s + (r.paid?.amount || 0), 0);
   const toPay = rows.filter((r) => !r.paid).reduce((s, r) => s + r.to_pay, 0);

@@ -3,17 +3,19 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireSql } from "@/lib/db";
 import { requireModule } from "@/lib/biz";
-import { canSeePrivate } from "@/lib/staff";
+import { logActivity } from "@/lib/activity";
+import { canEditPrivate } from "@/lib/staff";
+import type { User } from "@/lib/users";
 import { advanceMonth, canAnswer, notice, settingsFor, splitLeave, today, toReq, type PortalSettings, type Req } from "@/lib/portal";
 import { addDay, daysBetween, isTime, KIND, MODES, reqLine, worked } from "@/lib/portal-text";
 
 export type Answer = { approve: boolean; note?: string; paid?: boolean; mode?: string; status?: string };
 export type AnswerResult = { done: number; error?: string };
-type Ctx = { me: { id: number; name: string; role: string }; biz: { id: number }; s: PortalSettings; priv: boolean };
+type Ctx = { me: User; biz: { id: number }; s: PortalSettings; priv: boolean };
 
 async function ctx(): Promise<Ctx> {
-  const { me, biz } = await requireModule("staff");
-  const [s, priv] = await Promise.all([settingsFor(biz.id), canSeePrivate(me)]);
+  const { me, biz } = await requireModule("staff", "full");
+  const [s, priv] = await Promise.all([settingsFor(biz.id), canEditPrivate(me)]);
   return { me, biz, s, priv };
 }
 
@@ -95,7 +97,9 @@ async function answerOne({ me, biz, s, priv }: Ctx, id: number, a: Answer): Prom
     sql`INSERT INTO staff_notices (business_id, staff_id, icon, title, body, href) SELECT business_id, staff_id, ${KIND[r.kind].icon}, ${`${KIND[r.kind].label} ${status}`}, ${note ? `${line}. ${note}` : line}, ${`/staff/requests/${id}`}
         FROM staff_requests WHERE id = ${id} AND decision_id = ${token}::uuid`,
   ]);
-  return res[0].length ? "" : "One request was already answered or taken back.";
+  if (!res[0].length) return "One request was already answered or taken back.";
+  logActivity(me, "staff", `${a.approve ? "Approved" : "Rejected"} ${staff}'s request: ${KIND[r.kind].label}`);
+  return "";
 }
 
 /** The money for an approved advance was handed over: from now on it counts on the Salary page. */
@@ -108,6 +112,7 @@ export async function advanceGiven(id: number, mode: string): Promise<AnswerResu
   const extra = { month: await advanceMonth(Number(q.staff_id)), paid_on: today(), paid_mode: MODES[mode] ? mode : "cash" };
   const r = await sql`WITH r AS (UPDATE staff_requests SET details = details || ${JSON.stringify(extra)}::jsonb WHERE id = ${Number(id) || 0} AND business_id = ${biz.id} AND kind = 'advance' AND status = 'approved' AND NOT (details ? 'paid_on') RETURNING *)
     INSERT INTO salary_advances (business_id, staff_id, month, amount, note, request_id) SELECT business_id, staff_id, ${extra.month}, amount, left(reason, 200), id FROM r RETURNING staff_id, amount`;
+  if (r.length) logActivity(me, "staff", `Gave an approved advance of ₹${Number(r[0].amount).toLocaleString("en-IN")}`);
   if (r.length) await notice(biz.id, Number(r[0].staff_id), "rupee", "Advance given", `₹${Number(r[0].amount).toLocaleString("en-IN")}, ${MODES[extra.paid_mode]}`, `/staff/requests/${id}`);
   revalidatePath("/app", "layout");
   return r.length ? { done: 1 } : { done: 0, error: "This advance is already marked as given." };

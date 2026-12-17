@@ -1107,3 +1107,54 @@ html[data-theme="light"] .app-side .app-sub a.cur { color: #b85a0c; }
 /* Login page with the Staff tab */
 .tabs.four { grid-template-columns: repeat(4, auto); }
 @media (max-width: 480px) { .tabs.four { grid-template-columns: 1fr 1fr; } }
+
+/* Store managers: name in the side menu, access levels, view only, manager's home */
+.app-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border: 1px solid var(--bd); border-radius: 10px; font-size: 13.5px; color: var(--a-hi); }
+.app-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-who .badge { white-space: nowrap; }
+.na-card { max-width: 520px; margin: 12vh auto 0; text-align: center; padding: 40px 28px; }
+.na-card h1 { font-size: 1.45rem; margin: 14px 0 8px; }
+.na-icon { display: inline-block; color: #f08a24; }
+.na-icon svg { width: 40px; height: 40px; }
+.vo-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 18px; border: 1px solid var(--bd); border-radius: 12px; background: var(--panel); font-size: 14.5px; }
+.vo-bar ~ * .qm-avail { pointer-events: none; opacity: .6; }
+.vo-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 400; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 12px; background: #fdecec; color: #a02929; font-weight: 700; box-shadow: 0 8px 28px rgba(0, 0, 0, .3); }
+.ac-grid { display: grid; grid-template-columns: 340px 1fr; gap: 18px; align-items: start; }
+.ac-col { display: grid; gap: 18px; }
+.ac-form > .form > button { justify-self: end; min-width: 180px; }
+.form .ac-check { display: flex; align-items: center; gap: 10px; }
+.form .ac-check input { width: auto; }
+.ac-set { border: 0; padding: 0; margin: 0; min-width: 0; }
+.ac-set + .ac-set { margin-top: 22px; }
+.ac-set legend { font-size: 12.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--mu); padding: 0; }
+.ac-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--bd); }
+.ac-row:last-child { border-bottom: 0; }
+.ac-row b { color: var(--a-hi); font-size: 14.5px; }
+.ac-row .muted { display: block; font-size: 13px; }
+.seg3 { display: grid; grid-template-columns: repeat(3, 88px); border: 1px solid var(--bd); border-radius: 10px; overflow: hidden; flex: none; }
+.form .seg3 label { display: block; margin: 0; position: relative; cursor: pointer; }
+.seg3 label + label { border-left: 1px solid var(--bd); }
+.form .seg3 input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.seg3 span { display: block; padding: 7px 4px; text-align: center; font-size: 13px; font-weight: 700; color: var(--mu); }
+.seg3 input:checked + span { background: var(--a-chip); color: var(--a-hi); }
+.seg3 .view input:checked + span { background: #b85a0c; color: #fff; }
+.seg3 .full input:checked + span { background: var(--acc); color: #fff; }
+.seg3 input:focus-visible + span { outline: 2px solid var(--acc); outline-offset: -3px; }
+.ac-filter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ac-filter select, .ac-filter input { width: auto; }
+.ac-log .ac-day td { font-weight: 800; color: var(--a-hi); padding-top: 16px; }
+.ac-log td:first-child, .ac-log .badge { white-space: nowrap; }
+.mh-stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.mh-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; align-items: start; }
+.mh-list { list-style: none; margin: 0; padding: 0; }
+.mh-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--bd); }
+.mh-list li:last-child { border-bottom: 0; }
+.mh-list .muted { display: block; font-size: 13px; }
+.mh-list .badge, .mh-list .app-btn { flex: none; }
+@media (max-width: 1100px) { .ac-grid { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .mh-stats { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ac-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .seg3 { grid-template-columns: repeat(3, 1fr); }
+  .ac-form > .form > button { justify-self: stretch; }
+}

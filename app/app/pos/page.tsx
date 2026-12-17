@@ -1,6 +1,6 @@
 import { program } from "@/lib/loyalty";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness, todayIST } from "@/lib/biz";
+import { bizId, requireModule, todayIST } from "@/lib/biz";
 import { ordersWithItems } from "@/lib/orders";
 import Pos, { type OpenOrder } from "./Pos";
 
@@ -10,7 +10,7 @@ export default async function PosPage() {
   const id = await bizId();
   const sql = requireSql();
   const [{ biz }, categories, items, tables, orders] = await Promise.all([
-    requireBusiness(),
+    requireModule("pos"),
     sql`SELECT id, name FROM menu_categories WHERE business_id = ${id} ORDER BY sort, name`,
     sql`SELECT id, category_id, name, price, gst_rate, veg, available, stock FROM menu_items WHERE business_id = ${id} ORDER BY sort, name`,
     sql`SELECT name FROM dining_tables WHERE business_id = ${id} ORDER BY length(name), name`,

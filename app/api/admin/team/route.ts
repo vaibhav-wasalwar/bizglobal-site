@@ -4,7 +4,7 @@ import { fail, handler, ok, s } from "@/lib/api";
 import { COOKIE, verifySession } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
 import { emailOk, normalizeEmail, normalizePhone, passwordProblem } from "@/lib/users";
-import { audit, isRole, roleLabel } from "@/lib/team";
+import { audit, isLeadRole, isRole, roleLabel } from "@/lib/team";
 
 async function isAdmin() {
   return verifySession((await cookies()).get(COOKIE)?.value);
@@ -17,7 +17,8 @@ export const POST = handler(async (body) => {
   const email = normalizeEmail(s(body.email));
   const phone = s(body.phone, 30) ? normalizePhone(s(body.phone, 30)) : "";
   const password = typeof body.password === "string" ? body.password : "";
-  const role = isRole(s(body.role)) ? s(body.role) : "sales";
+  const role = s(body.role);
+  if (!isRole(role)) return fail("Please choose a role.");
   if (!name) return fail("Please enter a name.");
   if (!emailOk(email)) return fail("Please enter a valid email.");
   if (s(body.phone, 30) && !phone) return fail("That phone number doesn't look right.");
@@ -26,8 +27,13 @@ export const POST = handler(async (body) => {
   const sql = requireSql();
   const [exists] = await sql`SELECT 1 FROM users WHERE kind = 'team' AND lower(email) = ${email}`;
   if (exists) return fail("A team login with this email already exists.", 409);
-  await sql`INSERT INTO users (kind, role, name, email, phone, password_hash)
-            VALUES ('team', ${role}, ${name}, ${email}, ${phone || null}, ${await hashPassword(password)})`;
+  const pick = isLeadRole(role) ? 0 : Number(body.manager_id) || 0;
+  if (pick) {
+    const [m] = await sql`SELECT 1 FROM users WHERE id = ${pick} AND kind = 'team' AND role = 'manager'`;
+    if (!m) return fail("Please choose a manager from the list.");
+  }
+  await sql`INSERT INTO users (kind, role, name, email, phone, password_hash, manager_id)
+            VALUES ('team', ${role}, ${name}, ${email}, ${phone || null}, ${await hashPassword(password)}, ${pick || null})`;
   await audit({ id: null, name: "Super admin", role: "admin" }, "team", "Added member", name, `${roleLabel(role)} · ${email}`);
   return ok();
 });

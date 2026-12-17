@@ -3,7 +3,7 @@ import ActionForm from "@/components/ActionForm";
 import { addCustomer } from "../actions";
 import { requireSql } from "@/lib/db";
 import { program } from "@/lib/loyalty";
-import { fmtDate, inr, bizId, requireBusiness } from "@/lib/biz";
+import { fmtDate, inr, bizId, requireModule } from "@/lib/biz";
 
 type R = Record<string, string | number | Date | null>;
 
@@ -11,7 +11,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
   const [id, { q = "" }] = await Promise.all([bizId(), searchParams]);
   const like = `%${q.replace(/[%_]/g, "")}%`;
   const sql = requireSql();
-  const [{ biz }, rows] = await Promise.all([requireBusiness(), sql`
+  const [{ biz }, rows] = await Promise.all([requireModule("customers"), sql`
     SELECT c.id, c.name, c.phone, c.stamps, c.points, c.rewards, c.birthday,
            count(v.id)::int AS visits, coalesce(sum(v.amount - v.discount), 0)::int AS spend, max(v.created_at) AS last_visit
     FROM customers c LEFT JOIN visits v ON v.customer_id = c.id

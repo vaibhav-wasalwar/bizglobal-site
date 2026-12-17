@@ -3,14 +3,15 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSql } from "@/lib/db";
-import { requireBusiness } from "@/lib/biz";
+import { requireModule } from "@/lib/biz";
+import { logActivity } from "@/lib/activity";
 import { AUDIENCES, audience, connected, draft, fill, firstName, sendTemplate } from "@/lib/wa";
 import type { ActionState } from "../actions";
 
 const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max);
 
 export async function saveTemplate(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("whatsapp", "full");
   const title = str(f, "title", 80), body = str(f, "body", 1000);
   if (!title || !body) return { error: "Give the template a title and a message." };
   const meta = str(f, "meta_name", 80).toLowerCase();
@@ -21,13 +22,15 @@ export async function saveTemplate(_: ActionState, f: FormData): Promise<ActionS
   if (id) await sql`UPDATE wa_templates SET title = ${title}, body = ${body}, meta_name = ${meta}, language = ${lang} WHERE id = ${id} AND business_id = ${biz.id}`;
   else await sql`INSERT INTO wa_templates (business_id, title, body, meta_name, language) VALUES (${biz.id}, ${title}, ${body}, ${meta}, ${lang})`;
   revalidatePath("/app", "layout");
+  logActivity(me, "whatsapp", `Saved template: ${title}`);
   if (id) redirect("/app/whatsapp?tab=templates");
   return { ok: true, message: "Template saved." };
 }
 
 export async function deleteTemplate(f: FormData) {
-  const { biz } = await requireBusiness();
-  await requireSql()`DELETE FROM wa_templates WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  const { me, biz } = await requireModule("whatsapp", "full");
+  const [t] = await requireSql()`DELETE FROM wa_templates WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id} RETURNING title`;
+  if (t) logActivity(me, "whatsapp", `Deleted template: ${t.title}`);
   revalidatePath("/app", "layout");
 }
 
@@ -41,23 +44,24 @@ const STARTERS = [
 
 /** Adds ready-made templates (skips any title the business already has). */
 export async function addStarters() {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("whatsapp", "full");
   const sql = requireSql();
   for (const [title, , body] of STARTERS)
     await sql`INSERT INTO wa_templates (business_id, title, body) SELECT ${biz.id}, ${title}, ${body}
               WHERE NOT EXISTS (SELECT 1 FROM wa_templates WHERE business_id = ${biz.id} AND title = ${title})`;
+  logActivity(me, "whatsapp", "Added the ready-made templates");
   revalidatePath("/app", "layout");
   redirect("/app/whatsapp?tab=templates");
 }
 
 export async function draftTemplate(f: FormData) {
-  await requireBusiness();
+  await requireModule("whatsapp", "full");
   const goal = str(f, "goal", 200);
   redirect(`/app/whatsapp?tab=templates&draft=${encodeURIComponent(draft(goal))}&goal=${encodeURIComponent(goal)}`);
 }
 
 export async function sendBroadcast(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("whatsapp", "full");
   const sql = requireSql();
   const [t] = await sql`SELECT * FROM wa_templates WHERE id = ${Number(f.get("template_id"))} AND business_id = ${biz.id}`;
   if (!t) return { error: "Pick a message template first." };
@@ -92,26 +96,29 @@ export async function sendBroadcast(_: ActionState, f: FormData): Promise<Action
     });
   }
   revalidatePath("/app", "layout");
+  logActivity(me, "whatsapp", `Sent "${t.title}" to ${people.length} customer${people.length === 1 ? "" : "s"}`);
   redirect(`/app/whatsapp?b=${b.id}`);
 }
 
 export async function saveAuto(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("whatsapp", "full");
   const pick = (k: string) => (f.get(`${k}_on`) === "on" ? Number(f.get(k)) || null : null);
   await requireSql()`INSERT INTO wa_settings (business_id, auto_birthday, auto_lapsed, auto_thanks)
     VALUES (${biz.id}, ${pick("auto_birthday")}, ${pick("auto_lapsed")}, ${pick("auto_thanks")})
     ON CONFLICT (business_id) DO UPDATE SET auto_birthday = excluded.auto_birthday, auto_lapsed = excluded.auto_lapsed, auto_thanks = excluded.auto_thanks`;
   revalidatePath("/app", "layout");
+  logActivity(me, "whatsapp", "Changed the automatic messages");
   return { ok: true, message: "Automatic messages saved." };
 }
 
 export async function saveConnection(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await requireModule("whatsapp", "full");
   if (me.role !== "owner") return { error: "Only the owner can connect WhatsApp." };
   const sql = requireSql();
   if (f.get("disconnect")) {
     await sql`UPDATE wa_settings SET phone_number_id = '', access_token = NULL, waba_id = '' WHERE business_id = ${biz.id}`;
     revalidatePath("/app", "layout");
+    logActivity(me, "whatsapp", "Disconnected WhatsApp");
     return { ok: true, message: "WhatsApp disconnected." };
   }
   const pid = str(f, "phone_number_id", 40).replace(/\D/g, "");
@@ -123,5 +130,6 @@ export async function saveConnection(_: ActionState, f: FormData): Promise<Actio
   await sql`INSERT INTO wa_settings (business_id, phone_number_id, access_token, waba_id) VALUES (${biz.id}, ${pid}, ${keep}, ${str(f, "waba_id", 40)})
     ON CONFLICT (business_id) DO UPDATE SET phone_number_id = excluded.phone_number_id, access_token = excluded.access_token, waba_id = excluded.waba_id`;
   revalidatePath("/app", "layout");
+  logActivity(me, "whatsapp", "Connected WhatsApp");
   return { ok: true, message: "WhatsApp connected. Broadcasts with a Meta template name now send automatically." };
 }

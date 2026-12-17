@@ -3,7 +3,7 @@ import { docTypes } from "@/lib/staff";
 import { requireStaff } from "@/lib/staff-session";
 import { Empty, Head } from "../../bits";
 import Docs, { type Doc } from "./Docs";
-import { shortDay } from "@/lib/portal-text";
+import { shortDay, STAFF_DOC_MB } from "@/lib/portal-text";
 
 export const metadata = { title: "My documents" };
 
@@ -24,7 +24,7 @@ export default async function Documents() {
           <section className="sa-card"><Docs docs={docs} /></section>
           <div className="sa-col" style={{ order: -1 }}>
             {need.length > 0 && <section className="sa-card"><b>{have} of {need.length} uploaded</b><div className="sa-bar" aria-hidden="true"><i style={{ width: `${(have / need.length) * 100}%` }} /></div></section>}
-            <p className="sa-note">Take a photo with your phone or choose a file. Only you and the people your owner allows can see these.</p>
+            <p className="sa-note">Take a photo with your phone or choose a file, up to {STAFF_DOC_MB} MB. Only you and the people your owner allows can see these. Your phone checks that each one is clear before it is sent.</p>
           </div>
         </div>
       )}

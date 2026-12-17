@@ -2,7 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSql } from "@/lib/db";
-import { requireBusiness } from "@/lib/biz";
+import { requireModule } from "@/lib/biz";
+import { logActivity } from "@/lib/activity";
 import { importMenu, parseMenuFile } from "@/lib/menu-io";
 import { toJain, toSpice } from "@/lib/dish-info";
 import { normalizeStandee } from "@/lib/standee";
@@ -14,7 +15,7 @@ const done = (message: string): ActionState => { revalidatePath("/app", "layout"
 const back = (tab = "items"): never => { revalidatePath("/app", "layout"); redirect(`/app/qr-menu?tab=${tab}`); };
 
 export async function saveItem(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("qr_menu", "full");
   const sql = requireSql();
   const name = str(f, "name", 120);
   if (!name) return { error: "Item name is required." };
@@ -36,15 +37,18 @@ export async function saveItem(_: ActionState, f: FormData): Promise<ActionState
     spice: toSpice(f.get("spice")), jain: toJain(f.get("jain")), ingredients: str(f, "ingredients", 400),
   };
   if (id) {
+    const [old] = await sql`SELECT name, price FROM menu_items WHERE id = ${id} AND business_id = ${biz.id}`;
     await sql`UPDATE menu_items SET name = ${name}, description = ${v.desc}, price = ${price}, gst_rate = ${gst}, veg = ${v.veg}, egg = ${v.egg},
               available = ${v.available}, on_menu = ${v.on_menu}, bestseller = ${v.bestseller}, image_url = ${img}, sort = ${v.sort}, stock = ${stock},
               spice = ${v.spice}, jain = ${v.jain}, ingredients = ${v.ingredients}, info_checked = true,
               category_id = (SELECT id FROM menu_categories WHERE id = ${cat} AND business_id = ${biz.id})
               WHERE id = ${id} AND business_id = ${biz.id}`;
+    if (old) logActivity(me, "qr_menu", Number(old.price) !== price ? `Changed price: ${name} ₹${Number(old.price)} to ₹${price}` : `Changed menu item: ${name}`);
   } else {
     await sql`INSERT INTO menu_items (business_id, category_id, name, description, price, gst_rate, veg, egg, available, on_menu, bestseller, image_url, sort, stock, spice, jain, ingredients)
               VALUES (${biz.id}, (SELECT id FROM menu_categories WHERE id = ${cat} AND business_id = ${biz.id}), ${name}, ${v.desc}, ${price}, ${gst},
                       ${v.veg}, ${v.egg}, ${v.available}, ${v.on_menu}, ${v.bestseller}, ${img}, ${v.sort}, ${stock}, ${v.spice}, ${v.jain}, ${v.ingredients})`;
+    logActivity(me, "qr_menu", `Added menu item: ${name} ₹${price}`);
   }
   back();
   return {};
@@ -52,25 +56,28 @@ export async function saveItem(_: ActionState, f: FormData): Promise<ActionState
 
 /** Sets "available" from the checkbox on the item list. */
 export async function setAvailable(f: FormData) {
-  const { biz } = await requireBusiness();
-  await requireSql()`UPDATE menu_items SET available = ${f.get("available") === "on"} WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  const { me, biz } = await requireModule("qr_menu", "full");
+  const [i] = await requireSql()`UPDATE menu_items SET available = ${f.get("available") === "on"} WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id} RETURNING name, available`;
+  if (i) logActivity(me, "qr_menu", `Marked ${i.name} ${i.available ? "available" : "sold out"}`);
   revalidatePath("/app", "layout");
 }
 /** "Looks right": staff checked the suggested details of one dish (or of every dish, when no id is sent). */
 export async function confirmInfo(f: FormData) {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("qr_menu", "full");
   const id = Number(f.get("id")) || null;
   await requireSql()`UPDATE menu_items SET info_checked = true WHERE business_id = ${biz.id} AND NOT info_checked AND (${id}::bigint IS NULL OR id = ${id}::bigint)`;
+  logActivity(me, "qr_menu", id ? "Checked the details of a dish" : "Checked the details of all dishes");
   revalidatePath("/app", "layout");
 }
 export async function deleteItem(f: FormData) {
-  const { biz } = await requireBusiness();
-  await requireSql()`DELETE FROM menu_items WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  const { me, biz } = await requireModule("qr_menu", "full");
+  const [i] = await requireSql()`DELETE FROM menu_items WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id} RETURNING name`;
+  if (i) logActivity(me, "qr_menu", `Deleted menu item: ${i.name}`);
   back();
 }
 
 export async function saveCategory(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("qr_menu", "full");
   const sql = requireSql();
   const name = str(f, "name", 60);
   if (!name) return { error: "Category name is required." };
@@ -82,19 +89,21 @@ export async function saveCategory(_: ActionState, f: FormData): Promise<ActionS
                     WHERE id = ${id} AND business_id = ${biz.id}`;
   else await sql`INSERT INTO menu_categories (business_id, name, sort)
                  VALUES (${biz.id}, ${name}, (SELECT coalesce(max(sort), 0) + 1 FROM menu_categories WHERE business_id = ${biz.id}))`;
+  logActivity(me, "qr_menu", `${id ? "Changed" : "Added"} menu category: ${name}`);
   back();
   return {};
 }
 /** Deletes a category. Its items stay and move to "Other items". */
 export async function deleteCategory(f: FormData) {
-  const { biz } = await requireBusiness();
-  await requireSql()`DELETE FROM menu_categories WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  const { me, biz } = await requireModule("qr_menu", "full");
+  const [c] = await requireSql()`DELETE FROM menu_categories WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id} RETURNING name`;
+  if (c) logActivity(me, "qr_menu", `Deleted menu category: ${c.name}`);
   back();
 }
 
 /** Adds tables in bulk: prefix + numbers from..to, e.g. "Table 1" … "Table 10". */
 export async function addTables(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("qr_menu", "full");
   const prefix = str(f, "name", 24);
   const from = Math.floor(Number(f.get("from"))), toRaw = str(f, "to", 6);
   const to = toRaw === "" ? from : Math.floor(Number(toRaw));
@@ -112,10 +121,11 @@ export async function addTables(_: ActionState, f: FormData): Promise<ActionStat
                                ON CONFLICT DO NOTHING RETURNING id`;
   const skipped = names.length - r.length;
   if (!r.length) return { error: names.length === 1 ? `You already have ${names[0]}.` : "All of these tables already exist." };
+  logActivity(me, "qr_menu", `Added ${r.length} table${r.length > 1 ? "s" : ""}`);
   return done(`${r.length} table${r.length > 1 ? "s" : ""} added.${skipped ? ` ${skipped} already existed.` : ""}`);
 }
 export async function renameTable(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("qr_menu", "full");
   const name = str(f, "name", 30);
   if (!name) return { error: "Table name is required." };
   try {
@@ -123,17 +133,19 @@ export async function renameTable(_: ActionState, f: FormData): Promise<ActionSt
   } catch {
     return { error: `You already have a table called ${name}.` };
   }
+  logActivity(me, "qr_menu", `Renamed a table to ${name}`);
   back("tables");
   return {};
 }
 export async function deleteTable(f: FormData) {
-  const { biz } = await requireBusiness();
-  await requireSql()`DELETE FROM dining_tables WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  const { me, biz } = await requireModule("qr_menu", "full");
+  const [t] = await requireSql()`DELETE FROM dining_tables WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id} RETURNING name`;
+  if (t) logActivity(me, "qr_menu", `Deleted table ${t.name}`);
   back("tables");
 }
 
 export async function uploadMenu(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await requireModule("qr_menu", "full");
   const file = f.get("file");
   if (!(file instanceof File) || !file.size) return { error: "Choose an .xlsx or .csv file first." };
   if (file.size > 5 * 1024 * 1024) return { error: "The file is too big (5 MB max)." };
@@ -144,12 +156,13 @@ export async function uploadMenu(_: ActionState, f: FormData): Promise<ActionSta
   if (errors.length) return { error: `Nothing was changed. Please fix these and upload again: ${errors.slice(0, 6).join(" ")}${errors.length > 6 ? ` …and ${errors.length - 6} more.` : ""}` };
   if (!items.length) return { error: "No items found in the file." };
   const r = await importMenu(biz.id, items, replace);
+  logActivity(me, "qr_menu", replace ? `Replaced the whole menu: ${r.added} items` : `Uploaded a menu file: ${r.added} added, ${r.updated} updated`);
   return done(replace ? `Menu replaced: ${r.added} items.` : `${r.added} new item${r.added === 1 ? "" : "s"} added, ${r.updated} updated.`);
 }
 
 /** Logo on the guest menu. It is shared with the printed standee, whose colours stay as they are. */
 export async function saveMenuLogo(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await requireModule("qr_menu", "full");
   if (me.role !== "owner") return { error: "Only the owner can change the logo." };
   const show = f.get("menu_logo") === "on";
   const logo = String(f.get("logo") ?? ""); // only sent when a new one was chosen
@@ -169,16 +182,18 @@ export async function saveMenuLogo(_: ActionState, f: FormData): Promise<ActionS
       ON CONFLICT (business_id) DO UPDATE SET settings = qr_standee.settings || ${JSON.stringify({ menu_logo: show, plate: s.plate })}::jsonb,
         logo = EXCLUDED.logo, updated_at = now()`;
   }
+  logActivity(me, "qr_menu", "Changed the menu logo");
   return done(show ? "Saved. Your logo is on the QR menu." : "Saved. The logo is hidden on the QR menu.");
 }
 
 export async function saveMenuSettings(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await requireModule("qr_menu", "full");
   if (me.role !== "owner") return { error: "Only the owner can change these settings." };
   const gstin = str(f, "gstin", 15).toUpperCase();
   if (gstin && !/^[0-9A-Z]{15}$/.test(gstin)) return { error: "A GSTIN has 15 letters and numbers." };
   await requireSql()`UPDATE businesses SET menu_ordering = ${f.get("menu_ordering") === "on"}, menu_show_prices = ${f.get("menu_show_prices") === "on"},
     menu_footer = ${str(f, "menu_footer", 300)}, gstin = ${gstin}, address = ${str(f, "address", 200)}, phone = ${str(f, "phone", 20)},
     gst_inclusive = ${f.get("gst_inclusive") === "inclusive"} WHERE id = ${biz.id}`;
+  logActivity(me, "qr_menu", "Changed the QR menu settings");
   return done("Settings saved.");
 }

@@ -1,4 +1,5 @@
-import { apiBusiness } from "@/lib/biz";
+import { apiModule } from "@/lib/biz";
+import { logActivity } from "@/lib/activity";
 import { requireSql } from "@/lib/db";
 import { fail, handler, ok, s } from "@/lib/api";
 import { ensureOrderColumns, guestState } from "@/lib/guest-orders";
@@ -7,8 +8,8 @@ import { normalizePhone } from "@/lib/users";
 // POST {table, action: "free"}            clears the table's phone lock (only when nothing is unpaid)
 // POST {table, action: "number", phone}   lets this number order on an occupied table
 export const POST = handler(async (body) => {
-  const ctx = await apiBusiness("pos");
-  if (!ctx) return fail("Please sign in again.", 401);
+  const ctx = await apiModule("full", "pos");
+  if (ctx instanceof Response) return ctx;
   await ensureOrderColumns();
   const sql = requireSql();
   const table = s(body.table, 30);
@@ -18,6 +19,7 @@ export const POST = handler(async (body) => {
   if (body.action === "free") {
     if (o.n > 0) return fail(`This table has ${o.n} unpaid order${o.n > 1 ? "s" : ""}. Bill or cancel ${o.n > 1 ? "them" : "it"} first.`, 409);
     await sql`UPDATE dining_tables SET lock_phone = NULL, lock_at = NULL WHERE id = ${t.id}`;
+    logActivity(ctx.me, "pos", `Freed table ${table}`);
     return ok();
   }
   if (body.action === "number") {

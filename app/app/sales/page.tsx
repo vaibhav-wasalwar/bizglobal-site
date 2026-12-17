@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { bizId, requireBusiness, inr } from "@/lib/biz";
+import { bizId, requireModule, inr } from "@/lib/biz";
 import { bestFirst, hourLabel, hourSpan, marginOf, profitOf, profitTotal, salesRange, sellingPrice, salesReport, type Dish, type SortBy } from "@/lib/sales";
 import "./sales.css";
 
@@ -15,7 +15,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   const [id, sp] = await Promise.all([bizId(), searchParams]);
   const r = salesRange(sp.by, sp.d);
   const sort: SortBy = sp.sort === "amount" ? "amount" : "qty";
-  const [s] = await Promise.all([salesReport(id, r), requireBusiness()]);
+  const [s] = await Promise.all([salesReport(id, r), requireModule("sales")]);
   const link = (o: { by?: string; d?: string; sort?: string }) => `/app/sales?${new URLSearchParams({ by: r.by, d: r.d, sort, ...o })}`;
 
   const ranked = bestFirst(s.dishes, sort), total = profitTotal(s.dishes);

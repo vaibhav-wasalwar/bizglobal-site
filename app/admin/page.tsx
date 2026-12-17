@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { getSql } from "@/lib/db";
 import { AddTeamMember, ToggleActive } from "@/components/AdminTeam";
+import { roleLabel } from "@/lib/team-roles";
 
 export const metadata: Metadata = { title: "Super admin", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -128,7 +129,7 @@ async function Team() {
       <div className="card">
         <h3>Add a team login</h3>
         <p className="muted" style={{ fontSize: 14.5 }}>Team members sign in on the normal login page under the team tab. Roles, permissions and the audit log are in the <Link className="link" href="/team/members">team workspace</Link> (you can open it with this admin login).</p>
-        <AddTeamMember />
+        <AddTeamMember managers={rows.filter((t) => t.role === "manager" && t.active).map((t) => ({ id: Number(t.id), name: String(t.name || t.email) }))} />
       </div>
       <div className="card" style={{ overflowX: "auto" }}>
         <h3>Team logins ({rows.length})</h3>
@@ -137,7 +138,7 @@ async function Team() {
           <tbody>{rows.map((t) => (
             <tr key={String(t.id)} style={t.active ? undefined : { opacity: 0.5 }}>
               <td><b>{fmt(t.name)}</b><br /><span className="muted" style={{ fontSize: 13 }}>{fmt(t.email)}</span></td>
-              <td><span className="pill">{fmt(t.role)}</span></td>
+              <td><span className="pill">{roleLabel(String(t.role))}</span></td>
               <td>{fmt(t.last_login_at)}</td>
               <td><ToggleActive id={Number(t.id)} active={!!t.active} /></td>
             </tr>

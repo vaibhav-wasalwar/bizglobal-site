@@ -1,7 +1,7 @@
 import Link from "next/link";
 import ActionForm from "@/components/ActionForm";
 import { requireSql } from "@/lib/db";
-import { bizId, requireBusiness } from "@/lib/biz";
+import { bizId, requireModule } from "@/lib/biz";
 import { qrDataUrl, siteOrigin } from "@/lib/qr";
 import { MENU_COLUMNS } from "@/lib/menu-io";
 import { JAIN, SPICE, toJain, toSpice } from "@/lib/dish-info";
@@ -14,7 +14,7 @@ import {
 import { AvailToggle, ConfirmButton, CopyLink, MenuSearch } from "./ui";
 
 export const metadata = { title: "QR menu" };
-type Ctx = Awaited<ReturnType<typeof requireBusiness>>;
+type Ctx = Awaited<ReturnType<typeof requireModule>>;
 type R = Record<string, string | number | boolean | null>;
 type SP = { check?: string; tab?: string; edit?: string; cat?: string; table?: string };
 
@@ -41,7 +41,7 @@ export default async function QrMenu({ searchParams }: { searchParams: Promise<S
   const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab! : "items";
   const sql = requireSql();
   const [{ biz }, cats, items, tables, [b]] = (await Promise.all([
-    requireBusiness(),
+    requireModule("qr_menu"),
     sql`SELECT id, name, sort FROM menu_categories WHERE business_id = ${id} ORDER BY sort, name`,
     sql`SELECT * FROM menu_items WHERE business_id = ${id} ORDER BY sort, name`,
     sql`SELECT id, name FROM dining_tables WHERE business_id = ${id} ORDER BY length(name), name`,

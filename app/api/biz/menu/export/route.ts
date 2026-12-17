@@ -1,11 +1,11 @@
-import { apiBusiness } from "@/lib/biz";
+import { apiModule } from "@/lib/biz";
 import { csv } from "@/lib/csv";
 import { MENU_COLUMNS, SAMPLE_ROWS, menuRows, xlsxBuffer } from "@/lib/menu-io";
 
 /** Menu spreadsheet: ?template=1 gives a sample file, otherwise the current menu. ?format=xlsx|csv */
 export async function GET(req: Request) {
-  const ctx = await apiBusiness("qr_menu");
-  if (!ctx) return new Response("Please sign in.", { status: 401 });
+  const ctx = await apiModule("view", "qr_menu");
+  if (ctx instanceof Response) return ctx;
   const u = new URL(req.url);
   const template = u.searchParams.get("template") === "1";
   const rows = template ? [[...MENU_COLUMNS], ...SAMPLE_ROWS] : await menuRows(ctx.biz.id);

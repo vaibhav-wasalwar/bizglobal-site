@@ -2,12 +2,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSql } from "@/lib/db";
-import { requireBusiness } from "@/lib/biz";
+import { requireModule } from "@/lib/biz";
+import { logActivity } from "@/lib/activity";
 import { EXPENSE_CATS } from "@/lib/accounts";
 import type { ActionState } from "../actions";
 
 export async function saveExpense(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { me, biz } = await requireModule("accounts", "full");
   const date = String(f.get("date") || "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Pick a date." };
   const category = EXPENSE_CATS.includes(String(f.get("category"))) ? String(f.get("category")) : "Other";
@@ -22,17 +23,20 @@ export async function saveExpense(_: ActionState, f: FormData): Promise<ActionSt
   if (id) {
     await sql`UPDATE expenses SET date = ${date}::date, category = ${category}, vendor = ${vendor}, amount = ${amount}, gst_amount = ${gst},
               payment_mode = ${mode}, note = ${note} WHERE id = ${id} AND business_id = ${biz.id}`;
+    logActivity(me, "accounts", `Changed an expense: ${category} ₹${amount}`);
     revalidatePath("/app", "layout");
     redirect(`/app/accounts?tab=expenses&month=${date.slice(0, 7)}`);
   }
   await sql`INSERT INTO expenses (business_id, date, category, vendor, amount, gst_amount, payment_mode, note)
             VALUES (${biz.id}, ${date}::date, ${category}, ${vendor}, ${amount}, ${gst}, ${mode}, ${note})`;
   revalidatePath("/app", "layout");
+  logActivity(me, "accounts", `Added expense: ${category} ₹${amount}`);
   return { ok: true, message: "Expense saved." };
 }
 
 export async function deleteExpense(f: FormData) {
-  const { biz } = await requireBusiness();
-  await requireSql()`DELETE FROM expenses WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id}`;
+  const { me, biz } = await requireModule("accounts", "full");
+  const [x] = await requireSql()`DELETE FROM expenses WHERE id = ${Number(f.get("id"))} AND business_id = ${biz.id} RETURNING category, amount`;
+  if (x) logActivity(me, "accounts", `Deleted expense: ${x.category} ₹${Number(x.amount)}`);
   revalidatePath("/app", "layout");
 }

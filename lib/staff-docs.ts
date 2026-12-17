@@ -6,22 +6,22 @@ import { MAX_DOC_BYTES, sniffDoc } from "./staff";
 
 type Who = { id: number | null; name: string };
 
-/** Reads the uploaded file from a form, or the problem to show. */
-export async function docFromForm(req: Request): Promise<{ form: FormData; data: Uint8Array; type: { mime: string; ext: string } } | { error: Response }> {
-  const tooBig = () => ({ error: fail("This file is bigger than 4 MB. Please choose a smaller one.", 413) });
-  if (Number(req.headers.get("content-length") || 0) > MAX_DOC_BYTES + 100_000) return tooBig();
+/** Reads the uploaded file from a form, or the problem to show. max = the biggest file allowed, in bytes. */
+export async function docFromForm(req: Request, max = MAX_DOC_BYTES): Promise<{ form: FormData; data: Uint8Array; type: { mime: string; ext: string } } | { error: Response }> {
+  const tooBig = () => ({ error: fail(`This file is bigger than ${max / 1048576} MB. Please choose a smaller one.`, 413) });
+  if (Number(req.headers.get("content-length") || 0) > max + 100_000) return tooBig();
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   if (!form || !(file instanceof File) || !file.size) return { error: fail("Choose a file first.") };
-  if (file.size > MAX_DOC_BYTES) return tooBig();
+  if (file.size > max) return tooBig();
   const data = new Uint8Array(await file.arrayBuffer());
   const type = sniffDoc(data);
   if (!type) return { error: fail("Only photos (JPG, PNG, WebP) and PDF files can be uploaded.") };
   return { form, data, type };
 }
 
-/** Saves a staff document and replaces the one before it. fromStaff = sent from the staff app, so the owner still has to check it. */
-export async function saveDoc(bizId: number, staffId: number, typeId: number, data: Uint8Array, type: { mime: string; ext: string }, who: Who, fromStaff = false): Promise<Response | null> {
+/** Saves a staff document and replaces the one before it. checked = sent from the staff app, where the phone checked that it is clear. */
+export async function saveDoc(bizId: number, staffId: number, typeId: number, data: Uint8Array, type: { mime: string; ext: string }, who: Who, checked = false): Promise<Response | null> {
   const sql = requireSql();
   const [target] = await sql`SELECT s.name AS staff, t.name AS doc FROM staff s JOIN staff_doc_types t ON t.business_id = s.business_id
     WHERE s.id = ${staffId} AND t.id = ${typeId} AND t.active AND s.business_id = ${bizId}`;
@@ -37,7 +37,7 @@ export async function saveDoc(bizId: number, staffId: number, typeId: number, da
       sql`UPDATE staff_documents SET status = 'replaced' WHERE id = ${old?.id ?? null}`,
       sql`INSERT INTO staff_documents (id, business_id, staff_id, doc_type_id, file_name, mime, size_bytes, storage, file_key, uploaded_by, uploaded_by_name)
           VALUES (${id}, ${bizId}, ${staffId}, ${typeId}, ${name}, ${type.mime}, ${data.length}, ${key ? "r2" : "db"}, ${key}, ${who.id}, ${who.name})`,
-      ...(fromStaff ? [sql`UPDATE staff_documents SET check_status = 'check' WHERE id = ${id}`] : []),
+      ...(checked ? [sql`UPDATE staff_documents SET check_status = 'ok', checked_by_name = 'Automatic check' WHERE id = ${id}`] : []),
       ...(key ? [] : [sql`INSERT INTO staff_document_files (document_id, data) VALUES (${id}, decode(${Buffer.from(data).toString("base64")}, 'base64'))`]),
       sql`INSERT INTO staff_document_log (business_id, staff_id, doc_name, action, user_id, user_name) VALUES (${bizId}, ${staffId}, ${target.doc}, ${old ? "replaced" : "uploaded"}, ${who.id}, ${who.name})`,
     ]);

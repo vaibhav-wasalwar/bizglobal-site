@@ -1,5 +1,5 @@
 // Business modules that the BizGlobal team can switch on or off for each business.
-// Dashboard, Alerts, Business settings and Team & invites are always on.
+// Dashboard, Alerts, Business settings, Team & access and Activity log are always on.
 export const BIZ_MODULES = [
   { key: "customers", label: "Customers & visits", paths: ["/app/customers", "/app/visit"] },
   { key: "reviews", label: "Reviews & feedback", paths: ["/app/reviews"] },

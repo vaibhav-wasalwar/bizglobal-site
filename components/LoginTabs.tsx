@@ -18,7 +18,7 @@ function PasswordLogin({ kind, forgot }: { kind: "business" | "team"; forgot?: R
   }
   return (
     <form className="form" onSubmit={onSubmit}>
-      <label><span>Email <i className="req">*</i></span><input name="email" type="email" autoComplete="username" required /></label>
+      <label><span>{kind === "team" ? "Email or admin username" : "Email"} <i className="req">*</i></span><input name="email" type={kind === "team" ? "text" : "email"} autoComplete="username" autoCapitalize="none" required /></label>
       <label><span>Password <i className="req">*</i></span><PasswordField /></label>
       {forgot}
       {api.error && <div className="msg err">{api.error}</div>}
@@ -82,7 +82,7 @@ export default function LoginTabs({ initial = "business" }: { initial?: Tab }) {
       {tab === "team" && (
         <>
           <StaffPanel key="team" kind="team" />
-          <p className="auth-note" style={{ marginTop: 12 }}>{brand.name} team logins are added by the super admin.</p>
+          <p className="auth-note" style={{ marginTop: 12 }}>{brand.name} team logins are added by the super admin or your manager. The super admin can sign in here too.</p>
         </>
       )}
     </>

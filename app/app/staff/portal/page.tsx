@@ -21,7 +21,7 @@ export default async function PortalSettings() {
             <div className="app-card"><h2>What staff can ask for</h2>
               <div className="ps-k h"><span>Request</span><span>Allowed</span><span>Manager can approve</span></div>
               {KINDS.map((k) => <div className="ps-k" key={k}><b>{KIND[k].label}</b><Switch name={`on_${k}`} on={s.kinds[k].on} label={`Staff can ask for: ${KIND[k].label}`} /><Switch name={`mg_${k}`} on={s.kinds[k].manager} label={`Managers can approve: ${KIND[k].label}`} /></div>)}
-              <p className="muted" style={{ fontSize: 14, margin: "14px 0 0" }}>When a manager can&apos;t approve a type, only the owner can. Advances and changes of details are shown only to managers you allow under Team &amp; invites to see salaries and documents.</p>
+              <p className="muted" style={{ fontSize: 14, margin: "14px 0 0" }}>When a manager can&apos;t approve a type, only the owner can. Advances and changes of details are shown only to managers you allow under Team &amp; access to see salaries and documents.</p>
             </div>
             <div className="ps-col">
               <div className="app-card"><h2>Leave</h2><label className="ps-row"><span>Paid leaves each month</span><input name="paidLeaves" type="number" min={0} max={31} defaultValue={s.paidLeaves} required /></label>

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
-import { apiBusiness, todayIST } from "@/lib/biz";
+import { apiModule, todayIST } from "@/lib/biz";
 import { saveBill, priceBill, type BillInput } from "@/lib/billing";
 import { requireSql } from "@/lib/db";
 import { fail, handler, ok } from "@/lib/api";
 
 // POST: save a bill (or {preview:true} to only work out totals).
 export const POST = handler(async (body) => {
-  const ctx = await apiBusiness("pos");
-  if (!ctx) return fail("Please sign in again.", 401);
+  const ctx = await apiModule(body.preview ? "view" : "full", "pos");
+  if (ctx instanceof Response) return ctx;
   if (body.preview) {
     const p = await priceBill(ctx.biz, body as BillInput);
     if (p.error) return fail(p.error);
@@ -25,8 +25,8 @@ export const POST = handler(async (body) => {
 
 // GET ?from=YYYY-MM-DD&to=YYYY-MM-DD (default today, India time)
 export async function GET(req: Request) {
-  const ctx = await apiBusiness("pos");
-  if (!ctx) return fail("Please sign in again.", 401);
+  const ctx = await apiModule("view", "pos");
+  if (ctx instanceof Response) return ctx;
   const u = new URL(req.url);
   const re = /^\d{4}-\d{2}-\d{2}$/;
   const from = re.test(u.searchParams.get("from") || "") ? u.searchParams.get("from")! : todayIST();

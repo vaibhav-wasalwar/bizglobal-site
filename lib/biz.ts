@@ -2,7 +2,9 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { requireSql } from "./db";
 import { sessionClaims, type User } from "./users";
-import { isOn, type BizModule } from "./modules";
+import { isOn } from "./modules";
+import { accessLabel, levelOf, readAccess, switchOf, type AccessKey } from "./access";
+import { fail } from "./api";
 
 export type Business = {
   id: number; name: string; city: string; phone: string; google_review_url: string;
@@ -17,6 +19,8 @@ export type FullBusiness = Business & {
   off_modules: string[]; // modules the BizGlobal team switched off for this business
 };
 
+type Saved = { staff_private: boolean; levels: unknown };
+
 /**
  * For pages under /app: the signed-in business user and their business, or redirect.
  * One database round trip (user + business + new-order count), shared by the layout and the page.
@@ -28,18 +32,19 @@ export const requireBusiness = cache(async (): Promise<{ me: User; biz: FullBusi
   const sql = requireSql();
   const [row] = await sql`
     SELECT u.id, u.kind, u.role, u.name, u.email, u.phone, u.business_id, b.name AS business_name,
+           u.staff_private, (SELECT jsonb_object_agg(x.module, x.level) FROM user_modules x WHERE x.user_id = u.id) AS levels,
            to_jsonb(b) AS biz,
            (SELECT count(*) FROM orders o WHERE o.business_id = b.id AND o.status = 'new')::int AS new_orders,
            (SELECT coalesce(array_agg(m.module), '{}') FROM business_modules m WHERE m.business_id = b.id AND NOT m.enabled) AS off_modules
     FROM users u JOIN businesses b ON b.id = u.business_id
-    WHERE u.id = ${claims.uid} AND u.kind = 'business' AND u.active`;
+    WHERE u.id = ${claims.uid} AND u.kind = 'business' AND u.active AND u.session_version = ${claims.sv ?? 1}`;
   if (!row) redirect("/login");
-  const { biz: b, new_orders, off_modules, ...me } = row as User & { biz: FullBusiness; new_orders: number; off_modules: string[] };
+  const { biz: b, new_orders, off_modules, staff_private, levels, ...me } = row as User & Saved & { biz: FullBusiness; new_orders: number; off_modules: string[] };
   const biz = { ...b, id: Number(b.id), new_orders: Number(new_orders || 0), off_modules: off_modules ?? [] } as FullBusiness;
   // The cookie's business id was used to start loading page data early; make sure it is still right.
   if (claims.bid && claims.bid !== biz.id) redirect("/api/auth/refresh");
   if (!biz.feedback_slug) biz.feedback_slug = await ensureSlug(biz);
-  return { me: me as User, biz };
+  return { me: { ...me, access: readAccess(levels, staff_private) } as User, biz };
 });
 
 /**
@@ -65,24 +70,40 @@ export const inr = (n: number | string | null | undefined) => { const v = Number
 export const fmtDate = (d: unknown) =>
   d instanceof Date ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : String(d ?? "");
 
+type Ctx = { me: User; biz: FullBusiness };
 /**
  * For API routes: the signed-in business user and their business, or null (no redirect). One round trip.
- * Pass module keys to also return null when the team has switched all of them off for this business.
+ * Pass module keys to also return null when this person can't open any of them.
  */
-export async function apiBusiness(...modules: string[]): Promise<{ me: User; biz: FullBusiness } | null> {
+export async function apiBusiness(...modules: AccessKey[]): Promise<Ctx | null> {
   const claims = await sessionClaims();
   if (!claims || claims.kind !== "business") return null;
   const sql = requireSql();
   const [row] = await sql`
     SELECT u.id, u.kind, u.role, u.name, u.email, u.phone, u.business_id, b.name AS business_name, to_jsonb(b) AS biz,
+           u.staff_private, (SELECT jsonb_object_agg(x.module, x.level) FROM user_modules x WHERE x.user_id = u.id) AS levels,
            (SELECT coalesce(array_agg(m.module), '{}') FROM business_modules m WHERE m.business_id = b.id AND NOT m.enabled) AS off_modules
     FROM users u JOIN businesses b ON b.id = u.business_id
-    WHERE u.id = ${claims.uid} AND u.kind = 'business' AND u.active`;
+    WHERE u.id = ${claims.uid} AND u.kind = 'business' AND u.active AND u.session_version = ${claims.sv ?? 1}`;
   if (!row) return null;
-  const { biz, off_modules, ...me } = row as User & { biz: FullBusiness; off_modules: string[] };
-  const off = off_modules ?? [];
-  if (modules.length && modules.every((m) => off.includes(m))) return null;
-  return { me: me as User, biz: { ...biz, id: Number(biz.id), new_orders: 0, off_modules: off } };
+  const { biz, off_modules, staff_private, levels, ...rest } = row as User & Saved & { biz: FullBusiness; off_modules: string[] };
+  const ctx: Ctx = { me: { ...rest, access: readAccess(levels, staff_private) } as User, biz: { ...biz, id: Number(biz.id), new_orders: 0, off_modules: off_modules ?? [] } };
+  return modules.length && !modules.some((m) => isOn(ctx.biz.off_modules, switchOf(m)) && levelOf(ctx.me, m) !== "none") ? null : ctx;
+}
+
+/**
+ * For API routes of a module: the same, or the error response to send back. "view" to read, "full" to change something.
+ * With several modules, having one of them is enough.
+ */
+export async function apiModule(need: "view" | "full", ...modules: AccessKey[]): Promise<Ctx | Response> {
+  const ctx = await apiBusiness();
+  if (!ctx) return fail("Please sign in again.", 401);
+  const on = modules.filter((m) => isOn(ctx.biz.off_modules, switchOf(m)));
+  const name = accessLabel(modules[0]);
+  if (!on.length) return fail(`${name} is not switched on for your business.`, 403);
+  const levels = on.map((m) => levelOf(ctx.me, m));
+  if (levels.includes("full") || (need === "view" && levels.includes("view"))) return ctx;
+  return fail(levels.includes("view") ? `You can only view ${name}. Ask the owner to change your access.` : `You don't have access to ${name}. Ask the owner to turn it on for you.`, 403);
 }
 
 /** Today / this month in India time. */
@@ -91,9 +112,22 @@ export const monthIST = () => todayIST().slice(0, 7);
 export const daysInMonth = (m: string) => { const [y, mo] = m.split("-").map(Number); return new Date(y, mo, 0).getDate(); };
 export const n = (v: unknown) => Number(v ?? 0) || 0;
 
-/** For pages of a switchable module: redirect to the dashboard when the team switched it off for this business. */
-export async function requireModule(key: BizModule) {
+/**
+ * For pages and actions of a module. "view" to open it, "full" to change something.
+ * Goes to the dashboard when the BizGlobal team switched it off for this business, or to the "no access" page when the owner didn't allow it.
+ */
+export async function requireModule(key: AccessKey, need: "view" | "full" = "view") {
   const ctx = await requireBusiness();
-  if (!isOn(ctx.biz.off_modules, key)) redirect(`/app?off=${key}`);
+  if (!isOn(ctx.biz.off_modules, switchOf(key))) redirect(`/app?off=${switchOf(key)}`);
+  const level = levelOf(ctx.me, key);
+  if (level === "none") redirect(`/app/no-access?m=${key}`);
+  if (need === "full" && level !== "full") redirect(`/app/no-access?m=${key}&view=1`);
+  return ctx;
+}
+
+/** For pages and actions only the owner can use. */
+export async function requireOwner(page: "settings" | "team" | "activity") {
+  const ctx = await requireBusiness();
+  if (ctx.me.role !== "owner") redirect(`/app/no-access?m=${page}`);
   return ctx;
 }

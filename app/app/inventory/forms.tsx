@@ -240,7 +240,7 @@ export function CountScreen({ items, last }: { items: CountItem[]; last: string 
   const c = useCount();
   const [state, send, pending] = useSend(async (s, f) => { const r = await countStock(s, f); if (r.ok) c.clear(); return r; });
   return (
-    <form onSubmit={send}>
+    <form onSubmit={send} data-save="">
       <Screen cls="iv-count" title="Stock count" sub={<>Once a week, type what is really on the shelf. Leave empty to skip.{last && ` Last count: ${last}.`}</>} find="Search item" paged={false} empty=""
         action={<button className="app-btn pri" disabled={pending}>{pending ? "Saving…" : "Save Count"}</button>}
         note={(state.error || state.ok) && <div style={{ marginBottom: 16 }}><Status s={state} /></div>}
