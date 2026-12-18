@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSql } from "@/lib/db";
+import { realImage } from "@/lib/real-image";
 import { requireModule } from "@/lib/biz";
 import { logActivity } from "@/lib/activity";
 import { importMenu, parseMenuFile } from "@/lib/menu-io";
@@ -172,7 +173,7 @@ export async function saveMenuLogo(_: ActionState, f: FormData): Promise<ActionS
     await sql`INSERT INTO qr_standee (business_id, settings) VALUES (${biz.id}, ${JSON.stringify({ menu_logo: show })}::jsonb)
       ON CONFLICT (business_id) DO UPDATE SET settings = qr_standee.settings || EXCLUDED.settings, updated_at = now()`;
   } else {
-    if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo)) return { error: "The logo must be a PNG, JPG or WebP image." };
+    if (!realImage(logo)) return { error: "The logo must be a PNG, JPG or WebP image." };
     if (logo.length > 400_000) return { error: "The logo is too large. Try a smaller image." };
     let colors: unknown;
     try { colors = JSON.parse(String(f.get("colors") ?? "{}")); } catch { return { error: "Something went wrong. Reload and try again." }; }

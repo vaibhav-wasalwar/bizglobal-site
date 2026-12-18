@@ -9,6 +9,7 @@ import { applyLoyalty, checkCoupon, FOR_WHOM, program, progressLine, THEMES } fr
 import { redirect } from "next/navigation";
 import { normalizePhone } from "@/lib/users";
 import { googleReviewUrl } from "@/lib/review-link";
+import { claim, claimError } from "@/lib/claim";
 
 export type ActionState = { ok?: boolean; message?: string; error?: string };
 
@@ -39,10 +40,12 @@ export async function logVisit(_: ActionState, f: FormData): Promise<ActionState
     const [cur] = await sql`SELECT stamps, points FROM customers WHERE business_id = ${biz.id} AND phone = ${phone}`;
     let discount = 0;
     const notes: string[] = [];
+    let couponId: number | null = null;
     if (code) {
       const r = await checkCoupon(biz.id, code, amount, phone);
       if (r.error) return { error: r.error };
       discount += Math.round(r.off!);
+      couponId = Number(r.coupon!.id);
       notes.push(`Coupon ${code} applied`);
     }
     const l = applyLoyalty(p, cur ? { stamps: Number(cur.stamps), points: Number(cur.points) } : undefined, {
@@ -52,7 +55,9 @@ export async function logVisit(_: ActionState, f: FormData): Promise<ActionState
     discount += Math.round(l.discount);
     notes.push(...l.notes);
 
-    const [cust] = await sql`
+    // Saved together, one visit or bill at a time, so a coupon or reward can't be used twice at the same moment (lib/claim.ts).
+    const q = claim(sql, { bizId: biz.id, phone, couponId, stamps: l.redeemed ? p.needed : 0, points: l.pointsRedeemed });
+    const at = q.push(sql`
       INSERT INTO customers (business_id, phone, name, stamps, points, rewards)
       VALUES (${biz.id}, ${phone}, ${name}, ${l.stampsEarned}, ${l.pointsEarned}, 0)
       ON CONFLICT (business_id, phone) DO UPDATE SET
@@ -60,13 +65,17 @@ export async function logVisit(_: ActionState, f: FormData): Promise<ActionState
         stamps = greatest(customers.stamps + ${l.stampsEarned} - ${l.redeemed ? p.needed : 0}, 0),
         points = greatest(customers.points + ${l.pointsEarned} - ${l.pointsRedeemed}, 0),
         rewards = customers.rewards + ${l.redeemed ? 1 : 0}
-      RETURNING id, name, stamps, points`;
-    if (code) await sql`UPDATE coupons SET uses = uses + 1 WHERE business_id = ${biz.id} AND code = ${code}`;
-    await sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, points_earned, points_redeemed, created_by)
-              VALUES (${biz.id}, ${cust.id}, ${amount}, ${l.stampsEarned}, ${l.redeemed}, ${discount}, ${code || null}, ${l.pointsEarned}, ${l.pointsRedeemed}, ${me.id})`;
+      RETURNING id, name, stamps, points`) - 1;
+    if (couponId) q.push(sql`UPDATE coupons SET uses = uses + 1 WHERE id = ${couponId} AND business_id = ${biz.id}`);
+    q.push(sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, points_earned, points_redeemed, created_by)
+              VALUES (${biz.id}, (SELECT id FROM customers WHERE business_id = ${biz.id} AND phone = ${phone}), ${amount}, ${l.stampsEarned}, ${l.redeemed}, ${discount}, ${code || null}, ${l.pointsEarned}, ${l.pointsRedeemed}, ${me.id})`);
+    let res: Record<string, unknown>[][];
+    try { res = (await sql.transaction(q)) as Record<string, unknown>[][]; }
+    catch (e) { const why = claimError(e); if (why) return { error: why }; throw e; }
+    const cust = res[at][0];
     after(() => autoMessage(biz.id, Number(cust.id), "thanks"));
     revalidatePath("/app", "layout");
-    const who = cust.name || name || `+${phone}`;
+    const who = String(cust.name || name || `+${phone}`);
     logActivity(me, "customers", `Logged a visit: ${who}${amount ? ` (₹${amount})` : ""}`);
     const line = progressLine(p, who, { stamps: Number(cust.stamps), points: Number(cust.points) });
     const earned = l.pointsEarned ? ` +${l.pointsEarned} points.` : "";

@@ -14,8 +14,9 @@ export async function saveProfile(_: ActionState, f: FormData): Promise<ActionSt
     const sql = requireSql();
     await sql`UPDATE users SET name = ${name} WHERE id = ${me.id}`;
     // Share name and birthday with the shops that already have you as a customer, so they can send birthday offers.
+    // A saved birthday stays: it decides birthday coupons, so changing it every month would give one each time.
     await sql`UPDATE customers SET name = CASE WHEN ${name} <> '' THEN ${name} ELSE name END,
-                                   birthday = COALESCE(${bday || null}::date, birthday)
+                                   birthday = COALESCE(birthday, ${bday || null}::date)
               WHERE phone = ${me.phone}`;
     revalidatePath("/me", "layout");
     return { ok: true, message: "Profile saved." };

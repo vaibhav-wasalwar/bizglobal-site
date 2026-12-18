@@ -2,15 +2,18 @@
 // No database code here, so the side menu (client) can use it too.
 import { BIZ_MODULES, isOn, moduleForPath, type BizModule } from "./modules";
 
-export type AccessKey = BizModule | "sales" | "transfer";
+export type AccessKey = BizModule | "sales" | "transfer" | "discount";
 export type Level = "none" | "view" | "full";
 export type Access = Partial<Record<AccessKey, Level>>;
 export const LEVELS: { key: Level; label: string }[] = [{ key: "none", label: "No access" }, { key: "view", label: "View only" }, { key: "full", label: "Full" }];
 export const levelLabel = (l: Level) => LEVELS.find((x) => x.key === l)!.label;
 export const isLevel = (v: unknown): v is Level => LEVELS.some((l) => l.key === v);
 
+/** Extra discount, in % of the bill, a store manager can give without the "discount" access. */
+export const MAX_STAFF_OFF = 10;
+
 // The level a new store manager starts with. The same is used for anyone whose owner never changed it.
-export const ACCESS: { key: AccessKey; label: string; note?: string; start: Level }[] = [
+export const ACCESS: { key: AccessKey; label: string; note?: string; start: Level; onOff?: boolean }[] = [
   { key: "pos", label: "POS & billing", start: "full" },
   { key: "orders", label: "Orders", start: "full" },
   { key: "qr_menu", label: "QR menu", start: "full" },
@@ -19,6 +22,7 @@ export const ACCESS: { key: AccessKey; label: string; note?: string; start: Leve
   { key: "reviews", label: "Reviews & feedback", start: "full" },
   { key: "staff", label: "Staff & attendance", note: "Full also lets them add staff and answer requests", start: "full" },
   { key: "transfer", label: "Staff transfer", note: "Full lets them shift staff between all branches", start: "none" },
+  { key: "discount", label: "Bigger discounts & custom items", note: `Without it: up to ${MAX_STAFF_OFF}% extra discount and no custom items in POS`, start: "none", onOff: true },
   { key: "sales", label: "Sales report", start: "none" },
   { key: "accounts", label: "Accounts & GST", start: "none" },
   { key: "salary", label: "Salary", note: "Also staff salaries, ID documents and staff app invites", start: "none" },
@@ -35,7 +39,7 @@ export const isAccessKey = (k: unknown): k is AccessKey => ACCESS.some((a) => a.
 export const accessLabel = (k: string) => ACCESS.find((a) => a.key === k)?.label ?? OWNER_ONLY[k] ?? (BIZ_MODULES.find((m) => m.key === k)?.label || "this page");
 
 /** Sales report goes on and off for a business together with POS, and Staff transfer together with Staff, but each has its own level for a person. */
-export const switchOf = (key: AccessKey): BizModule => (key === "sales" ? "pos" : key === "transfer" ? "staff" : key);
+export const switchOf = (key: AccessKey): BizModule => (key === "sales" || key === "discount" ? "pos" : key === "transfer" ? "staff" : key);
 
 type Person = { role: string; access?: Access };
 export const levelOf = (me: Person, key: AccessKey): Level =>

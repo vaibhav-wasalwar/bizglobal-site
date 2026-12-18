@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSql } from "@/lib/db";
-import { hashPassword, randomDigits } from "@/lib/password";
+import { hashPassword, randomToken } from "@/lib/password";
 import { emailOk, normalizeEmail, normalizePhone } from "@/lib/users";
 import { audit, canEdit, requireTeam, type TeamMe } from "@/lib/team";
 import { ACTIVITY_KINDS, fromLocalInput, isStage, LOST_REASONS, SOURCES, stageLabel } from "@/lib/leads";
@@ -156,7 +156,7 @@ export async function convertLead(_: ActionState, f: FormData): Promise<ActionSt
     const [taken] = await sql`SELECT 1 FROM users WHERE kind = 'business' AND lower(email) = ${email}`;
     if (taken) return { error: "A business login already uses this email. Clear the email on the lead, or use another one." };
   }
-  const password = `BG-${randomDigits(6)}`;
+  const password = `BG-${randomToken(8)}`;
   const hash = await hashPassword(password);
   const owner = Number(l.assigned_to) || me.id;
   const [b] = await sql`

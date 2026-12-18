@@ -15,7 +15,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ s
     sql`SELECT count(*)::int AS n FROM staff WHERE business_id = ${biz.id} AND active`,
   ]) as [R[], R[]];
   const opens = (p: R) => {
-    const n = ACCESS.filter((a) => canOpen({ role: String(p.role), access: readAccess(p.levels, p.staff_private) }, biz.off_modules, a.key)).length;
+    const n = ACCESS.filter((a) => !a.onOff && canOpen({ role: String(p.role), access: readAccess(p.levels, p.staff_private) }, biz.off_modules, a.key)).length;
     return `${n} ${n === 1 ? "module" : "modules"}`;
   };
   const done = people.find((p) => String(p.id) === saved && p.role !== "owner");

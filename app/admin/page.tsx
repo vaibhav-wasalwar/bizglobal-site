@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { getSql } from "@/lib/db";
+import { COOKIE, verifySession } from "@/lib/auth";
 import { AddTeamMember, ToggleActive } from "@/components/AdminTeam";
 import { roleLabel } from "@/lib/team-roles";
 
@@ -18,6 +21,8 @@ const VIEWS = [
 ] as const;
 
 export default async function Admin({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+  // Checked here too, not only in proxy.ts, so the data stays closed even if the proxy is ever skipped.
+  if (!(await verifySession((await cookies()).get(COOKIE)?.value))) redirect("/admin/login");
   const { view = "bookings" } = await searchParams;
   const sql = getSql();
   if (!sql) return <section className="wrap"><h1>Admin</h1><p>Set DATABASE_URL to see data.</p></section>;

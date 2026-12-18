@@ -13,6 +13,8 @@ import { advanceMonth, leaveFor, today } from "@/lib/portal";
 import { addDay, daysBetween, isKind, isTime, shortDay } from "@/lib/portal-text";
 import { seal } from "@/lib/secret-box";
 import { findInvite } from "@/lib/staff-invite";
+import { headers } from "next/headers";
+import { allow, ipOf, TOO_MANY } from "@/lib/limit";
 
 export type Result = { error?: string; step?: "pin" | "code"; phone?: string; devCode?: string; lockedMin?: number; id?: number };
 const str = (f: FormData, k: string, max = 300) => String(f.get(k) ?? "").trim().slice(0, max);
@@ -25,6 +27,7 @@ const known = async (phone: string) => !!(await requireSql()`SELECT 1 FROM staff
 export async function startLogin(number: string): Promise<Result> {
   const phone = normalizePhone(String(number).slice(0, 30));
   if (!phone) return { error: "Please enter your 10-digit mobile number." };
+  if (!allow(`staff:${ipOf(await headers())}`, 40, 15)) return { error: TOO_MANY };
   const [l] = await requireSql()`SELECT 1 FROM staff_logins WHERE phone = ${phone} AND pin_hash IS NOT NULL`;
   if (l) return { step: "pin", phone };
   if (!(await known(phone))) { await slow(); return { error: NOT_FOUND }; }
@@ -35,6 +38,7 @@ export async function sendCode(number: string): Promise<Result> {
   const phone = normalizePhone(String(number).slice(0, 30));
   if (!phone || !(await known(phone))) { await slow(); return { error: NOT_FOUND }; }
   if (!orderOtpOn()) return { error: ASK_OWNER };
+  if (!allow(`staff-code:${ipOf(await headers())}`, 20, 60)) return { error: TOO_MANY };
   const { code, error } = await createOtp(phone, "staff");
   if (error) return { error };
   await sendWhatsAppOtp(phone, code!);
@@ -87,9 +91,13 @@ export async function acceptInvite(token: string, pin: string): Promise<Result> 
   if (bad) return { error: bad };
   const hash = await hashPassword(pin);
   if (!(await spend()).length) return { error: "This invite was already used." };
+  // An invite proves this job only, not the phone number: jobs at other businesses must be opened again with a code or their own invite.
   const [l] = await sql`INSERT INTO staff_logins (phone, pin_hash) VALUES (${inv.phone}, ${hash})
-    ON CONFLICT (phone) DO UPDATE SET pin_hash = excluded.pin_hash, session_version = staff_logins.session_version + 1 RETURNING id`;
-  await sql`UPDATE staff SET login_id = ${l.id} WHERE id = ${inv.staff_id}`;
+    ON CONFLICT (phone) DO UPDATE SET pin_hash = excluded.pin_hash, verified_at = NULL, session_version = staff_logins.session_version + 1 RETURNING id`;
+  await sql.transaction([
+    sql`UPDATE staff SET login_id = NULL WHERE login_id = ${l.id} AND business_id <> (SELECT business_id FROM staff WHERE id = ${inv.staff_id})`,
+    sql`UPDATE staff SET login_id = ${l.id} WHERE id = ${inv.staff_id}`,
+  ]);
   await startStaffSession(Number(l.id), inv.staff_id);
   return {};
 }

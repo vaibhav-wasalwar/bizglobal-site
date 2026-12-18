@@ -1,7 +1,7 @@
 import Link from "next/link";
 import ActionForm from "@/components/ActionForm";
 import { requireSql } from "@/lib/db";
-import { fmtDate, inr, requireBusiness, todayIST } from "@/lib/biz";
+import { fmtDate, inr, openBusiness, todayIST } from "@/lib/biz";
 import { CATEGORIES, PRIORITIES, businessStatus } from "@/lib/tickets";
 import { cycleLabel, daysBetween, shortDay } from "@/lib/subscriptions";
 import { raiseTicket } from "./actions";
@@ -11,7 +11,7 @@ type R = Record<string, unknown>;
 const URGENCY: Record<string, string> = { low: "Low", normal: "Normal", urgent: "Urgent: shop work stopped" };
 
 export default async function HelpPage() {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await openBusiness();
   const sql = requireSql();
   const [tickets, [plan]] = await Promise.all([
     sql`SELECT t.id, t.number, t.subject, t.status, t.last_from, t.updated_at FROM tickets t WHERE t.business_id = ${biz.id}

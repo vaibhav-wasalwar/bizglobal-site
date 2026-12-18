@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { apiModule } from "@/lib/biz";
+import { apiModule, inr } from "@/lib/biz";
+import { levelOf } from "@/lib/access";
 import { logActivity } from "@/lib/activity";
 import { requireSql } from "@/lib/db";
 import { billForEdit, updateBill, type BillInput } from "@/lib/billing";
@@ -30,9 +31,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (ctx instanceof Response) return ctx;
   const { id } = await params;
   try {
-    const r = await updateBill(ctx.biz, Number(id), body);
+    const [old] = body.preview ? [] : await requireSql()`SELECT total FROM bills WHERE id = ${Number(id)} AND business_id = ${ctx.biz.id}`;
+    const r = await updateBill(ctx.biz, Number(id), body, levelOf(ctx.me, "discount") === "full");
     if (r.error) return fail(r.error);
-    if (!body.preview && "bill_no" in r) logActivity(ctx.me, "pos", `Changed bill ${r.bill_no}`);
+    if (!body.preview && "bill_no" in r) logActivity(ctx.me, "pos", `Changed bill ${r.bill_no} (${inr(old?.total)} to ${inr(r.totals?.total)})`);
     return ok(r as Record<string, unknown>);
   } catch (e) {
     console.error("[api] bill update", (e as Error)?.message);

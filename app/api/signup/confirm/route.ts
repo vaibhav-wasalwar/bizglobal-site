@@ -9,6 +9,7 @@ import { TRIAL_DAYS, findPlan, monthlyValue, planLine, readDetails } from "@/lib
 export const POST = handler(async (body) => {
   const me = await currentUser();
   if (!me || me.kind !== "business" || !me.business_id) return fail("Please sign in first.", 401);
+  if (me.role !== "owner") return fail("Only the owner can choose or change the plan.", 403);
   const { d } = readDetails(body, false);
   const plan = d ? await findPlan(d.plan) : null;
   const sql = requireSql();

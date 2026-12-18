@@ -6,7 +6,7 @@ import { JAIN, SPICE, type Jain } from "@/lib/dish-info";
 type Item = { id: number; category_id: number | null; name: string; description: string; price: number; veg: boolean; egg: boolean; image: string; bestseller: boolean; available: boolean; spice: number; jain: Jain; ingredients: string };
 type Business = { name: string; city: string; ordering: boolean; prices: boolean; footer: string; logo: string; plate: "light" | "dark" | "none" };
 const STEPS = [["new", "Sent"], ["preparing", "Cooking"], ["ready", "Ready"], ["served", "Served"]] as const;
-const STATUS: Record<string, string> = { new: "Sent to the kitchen", preparing: "Being prepared", ready: "Ready!", served: "Served. Enjoy!", billed: "Done. Thank you!", cancelled: "Cancelled. Please ask the staff." };
+const STATUS: Record<string, string> = { new: "Sent. The staff will accept it", preparing: "Being prepared", ready: "Ready!", served: "Served. Enjoy!", billed: "Done. Thank you!", cancelled: "Cancelled. Please ask the staff." };
 
 /** Tables are often already named "Table 1". */
 const tableLabel = (t: string) => (/^table\b/i.test(t) ? t : `Table ${t}`);
@@ -53,7 +53,7 @@ export default function GuestMenu({ slug, otp, table, business, theme, categorie
   const [code, setCode] = useState("");
   const [testCode, setTestCode] = useState("");
   const [running, setRunning] = useState<{ count?: number; total?: number } | null>(null); // set when the guest must pick one bill or a separate one
-  const [order, setOrder] = useState<{ id: number; total: number; status: string } | null>(null);
+  const [order, setOrder] = useState<{ id: number; total: number; status: string; key: string } | null>(null);
 
   const count = Object.values(qty).reduce((s, x) => s + x, 0);
   const total = items.reduce((s, i) => s + (qty[i.id] || 0) * i.price, 0);
@@ -62,7 +62,7 @@ export default function GuestMenu({ slug, otp, table, business, theme, categorie
   useEffect(() => {
     if (!order || ["served", "cancelled", "billed"].includes(order.status)) return;
     const t = setInterval(async () => {
-      const r = await fetch(`/api/public/order/${slug}/${order.id}`).then((r) => r.json()).catch(() => null);
+      const r = await fetch(`/api/public/order/${slug}/${order.id}?k=${order.key}`).then((r) => r.json()).catch(() => null);
       if (r?.status) setOrder((o) => (o ? { ...o, status: r.status } : o));
     }, 10000);
     return () => clearInterval(t);
@@ -116,7 +116,7 @@ export default function GuestMenu({ slug, otp, table, business, theme, categorie
     setBusy(false);
     if (r.need_choice) { setRunning(r.running || {}); return; }
     if (!res.ok) { setErr(r.error || "Could not place your order."); return; }
-    setOrder({ id: r.order_id, total: r.total, status: "new" });
+    setOrder({ id: r.order_id, total: r.total, status: "new", key: r.key || "" });
     setQty({}); setSheet(false); setStep("details"); setCode(""); setTestCode(""); setRunning(null);
   }
 

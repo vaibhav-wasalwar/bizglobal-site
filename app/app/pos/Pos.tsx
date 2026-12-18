@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { MAX_STAFF_OFF } from "@/lib/access";
 import Receipt, { type ReceiptData } from "./Receipt";
 
 type Item = { id: number; category_id: number | null; name: string; price: number; gst_rate: number; veg: boolean; available: boolean; stock: number | null };
@@ -44,7 +45,8 @@ async function api<T>(url: string, body?: unknown): Promise<T & { error?: string
   return res.json().catch(() => ({ error: "Something went wrong." }));
 }
 
-export default function Pos({ bizName, today, inclusive, loyalty, categories, items, tables, initialOrders }: {
+export default function Pos({ free, codes, bizName, today, inclusive, loyalty, categories, items, tables, initialOrders }: {
+  /* any discount and custom items allowed */ free: boolean; /* guests prove their number with a code */ codes: boolean;
   bizName: string; today: string; inclusive: boolean; loyalty: "" | "stamps" | "points"; categories: { id: number; name: string }[];
   items: Item[]; tables: string[]; initialOrders: OpenOrder[];
 }) {
@@ -387,6 +389,7 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
                     </div>
                     <button className="app-btn sm pri" disabled={busy} onClick={() => openBill(g)}>Bill</button>
                   </div>
+                  {!codes && g.orders.some((o) => o.source === "qr" && o.status === "new") && <p className="muted" style={{ margin: "4px 0" }}>⚠ QR order not accepted yet. Confirm with the table.</p>}
                   {linesOf(g.orders).map((l) => (
                     <div key={l.key} className="pl sent"><span>{l.name}</span><span className="q">× {l.qty}</span><b>{rs(l.price * l.qty)}</b></div>
                   ))}
@@ -415,7 +418,7 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
                   <button className="app-btn sm" onClick={() => { setCust(null); setCustErr(""); }}>✕</button>
                   {custErr && <div className="msg err" style={{ gridColumn: "1 / -1" }}>{custErr}</div>}
                 </div>
-              ) : <button className="pos2-link" onClick={() => setCust({ name: "", price: "", gst: "5" })}>＋ Custom item</button>}
+              ) : free && <button className="pos2-link" onClick={() => setCust({ name: "", price: "", gst: "5" })}>＋ Custom item</button>}
             </div>
             <div className="pos2-foot">
               {totals.discount > 0 && <div className="pf-row"><span>Discount</span><span>−{rs(totals.discount)}</span></div>}
@@ -510,7 +513,7 @@ export default function Pos({ bizName, today, inclusive, loyalty, categories, it
               </div>
               <div className="row">
                 <label>Coupon<input value={form.coupon} onChange={(e) => setForm((f) => ({ ...f, coupon: e.target.value.toUpperCase() }))} disabled={!!editing} /></label>
-                <label>Extra discount ₹<input value={form.extra_discount} onChange={set("extra_discount")} type="number" min={0} /></label>
+                <label>Extra discount ₹{!free && ` (up to ${MAX_STAFF_OFF}%)`}<input value={form.extra_discount} onChange={set("extra_discount")} type="number" min={0} /></label>
               </div>
               {editing && (editing.reward || editing.points > 0) && <p className="muted pos-loy">{editing.reward ? "Loyalty reward" : `${editing.points} points`} already used on this bill.</p>}
               {loyalty === "stamps" && !editing && <label className="check"><input type="checkbox" checked={form.redeem} onChange={set("redeem")} /> Redeem loyalty reward</label>}

@@ -23,18 +23,22 @@ export async function createOtp(phone: string, kind: string): Promise<{ code?: s
 /** Checks a code. With consume=false the code stays valid, so it can be used up later with useOtp(). */
 export async function checkOtp(phone: string, kind: string, code: string, consume = true): Promise<{ ok: boolean; error?: string; id?: number }> {
   const sql = requireSql();
+  // The try is counted before the code is looked at, so many guesses sent at once can't get past the limit.
   const [row] = await sql`
-    SELECT id, code_hash, attempts FROM otp_codes
-    WHERE phone = ${phone} AND kind = ${kind} AND consumed_at IS NULL AND expires_at > now()
-    ORDER BY created_at DESC LIMIT 1`;
-  if (!row) return { ok: false, error: "This code has expired. Please ask for a new one." };
-  if (row.attempts >= MAX_ATTEMPTS) return { ok: false, error: "Too many wrong tries. Please ask for a new code." };
-  if (row.code_hash !== sha256(`${phone}:${String(code).trim()}`)) {
-    await sql`UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ${row.id}`;
-    return { ok: false, error: "That code is not right. Please check and try again." };
+    UPDATE otp_codes SET attempts = attempts + 1
+    WHERE id = (SELECT id FROM otp_codes WHERE phone = ${phone} AND kind = ${kind} AND consumed_at IS NULL AND expires_at > now()
+                ORDER BY created_at DESC LIMIT 1)
+      AND attempts < ${MAX_ATTEMPTS} AND consumed_at IS NULL
+    RETURNING id, code_hash`;
+  if (!row) {
+    const [used] = await sql`SELECT 1 FROM otp_codes WHERE phone = ${phone} AND kind = ${kind} AND consumed_at IS NULL AND expires_at > now() LIMIT 1`;
+    return { ok: false, error: used ? "Too many wrong tries. Please ask for a new code." : "This code has expired. Please ask for a new one." };
   }
-  if (consume) await sql`UPDATE otp_codes SET consumed_at = now() WHERE id = ${row.id}`;
-  return { ok: true, id: Number(row.id) };
+  if (row.code_hash !== sha256(`${phone}:${String(code).trim()}`)) return { ok: false, error: "That code is not right. Please check and try again." };
+  const id = Number(row.id);
+  if (consume) return (await useOtp(id)) ? { ok: true, id } : { ok: false, error: "This code was already used. Please ask for a new one." };
+  await sql`UPDATE otp_codes SET attempts = attempts - 1 WHERE id = ${id}`; // a right code isn't a wrong try
+  return { ok: true, id };
 }
 
 /** Uses up a checked code. False if it was already used (e.g. a double tap). */

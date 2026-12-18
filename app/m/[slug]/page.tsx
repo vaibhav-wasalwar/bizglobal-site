@@ -4,6 +4,7 @@ import { openLink } from "@/lib/public-link";
 import GuestMenu from "./GuestMenu";
 import "./menu.css";
 import { contrast, mix, standeePalette, type StandeeSettings } from "@/lib/standee";
+import { planLock } from "@/lib/plan-lock";
 import { orderOtpOn } from "@/lib/whatsapp";
 import { loadStandee } from "@/lib/standee-db";
 import { toJain, toSpice } from "@/lib/dish-info";
@@ -28,7 +29,7 @@ export default async function MenuPage({ params, searchParams }: { params: Promi
   const link = await openLink(slug, String(t || ""));
   if (!link) notFound();
   if (link.moved) redirect(`/m/${link.moved}`);
-  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices, menu_footer FROM businesses WHERE id = ${link.bizId}
+  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices, menu_footer, status, trial_ends_on::text AS trial_ends_on FROM businesses WHERE id = ${link.bizId}
     AND NOT EXISTS (SELECT 1 FROM business_modules m WHERE m.business_id = businesses.id AND m.module = 'qr_menu' AND NOT m.enabled)`;
   if (!b) notFound();
   const [categories, items, brand] = await Promise.all([
@@ -37,7 +38,7 @@ export default async function MenuPage({ params, searchParams }: { params: Promi
     loadStandee(Number(b.id)),
   ]);
   return (
-    <GuestMenu slug={slug} otp={orderOtpOn()} table={link.table} business={{ name: String(b.name), city: String(b.city || ""), ordering: !!b.menu_ordering, prices: !!b.menu_show_prices, footer: String(b.menu_footer || ""),
+    <GuestMenu slug={slug} otp={orderOtpOn()} table={link.table} business={{ name: String(b.name), city: String(b.city || ""), ordering: !!b.menu_ordering && !planLock(b), prices: !!b.menu_show_prices, footer: String(b.menu_footer || ""),
       logo: brand.s.menu_logo ? brand.logo : "", plate: brand.s.plate }} theme={guestTheme(brand.s)}
       categories={categories.map((c) => ({ id: Number(c.id), name: String(c.name) }))}
       items={items.map((i) => ({ id: Number(i.id), category_id: i.category_id ? Number(i.category_id) : null, name: String(i.name), description: String(i.description || ""),

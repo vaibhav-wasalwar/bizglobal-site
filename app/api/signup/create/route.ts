@@ -3,10 +3,11 @@ import { fail, handler, ok, s } from "@/lib/api";
 import { hashPassword } from "@/lib/password";
 import { emailOk, normalizeEmail, passwordProblem, startUserSession } from "@/lib/users";
 import { TRIAL_DAYS, findPlan, monthlyValue, planLine, readDetails } from "@/lib/signup";
+import { allow, ipOf, TOO_MANY } from "@/lib/limit";
 
 // Step 2 of the plan signup pop-up: creates the business (on a free trial of the chosen plan),
 // the owner's login, and a lead so the BizGlobal team can follow up before the trial ends.
-export const POST = handler(async (body) => {
+export const POST = handler(async (body, req) => {
   if (s(body.website)) return fail("Please try again.");
   const { d, error } = readDetails(body, false);
   if (!d) return fail(error!);
@@ -15,6 +16,7 @@ export const POST = handler(async (body) => {
   if (!emailOk(email)) return fail("Please enter a valid email.");
   const pwErr = passwordProblem(password);
   if (pwErr) return fail(pwErr);
+  if (!allow(`signup:${ipOf(req.headers)}`, 10, 60)) return fail(TOO_MANY, 429);
 
   const sql = requireSql();
   const [exists] = await sql`SELECT 1 FROM users WHERE kind = 'business' AND lower(email) = ${email}`;

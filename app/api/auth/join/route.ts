@@ -2,9 +2,10 @@ import { requireSql } from "@/lib/db";
 import { fail, handler, ok, s, slow } from "@/lib/api";
 import { hashPassword } from "@/lib/password";
 import { emailOk, normalizeEmail, normalizePhone, passwordProblem, startUserSession } from "@/lib/users";
+import { allow, ipOf, TOO_MANY } from "@/lib/limit";
 
 // Staff join a business with the invite code the owner gave them.
-export const POST = handler(async (body) => {
+export const POST = handler(async (body, req) => {
   const code = s(body.code, 40).toUpperCase().replace(/\s/g, "");
   const name = s(body.name, 120);
   const email = normalizeEmail(s(body.email));
@@ -15,6 +16,7 @@ export const POST = handler(async (body) => {
   if (!emailOk(email)) return fail("Please enter a valid email.");
   const pwErr = passwordProblem(password);
   if (pwErr) return fail(pwErr);
+  if (!allow(`join:${ipOf(req.headers)}`, 15, 15)) return fail(TOO_MANY, 429);
 
   const sql = requireSql();
   const [inv] = await sql`SELECT code, business_id FROM invites WHERE code = ${code} AND used_at IS NULL AND expires_at > now()`;

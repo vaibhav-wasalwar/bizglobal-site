@@ -4,12 +4,14 @@ import { fail, handler, ok, s } from "@/lib/api";
 import { randomToken, sha256 } from "@/lib/password";
 import { exposeDevSecrets, sendResetLink } from "@/lib/whatsapp";
 import { normalizeEmail, type Kind } from "@/lib/users";
+import { allow, ipOf, TOO_MANY } from "@/lib/limit";
 
 export const POST = handler(async (body, req) => {
   const kind = s(body.kind) as Kind;
   if (kind !== "business" && kind !== "team") return fail("Unknown account type.");
   const email = normalizeEmail(s(body.email));
   if (!email) return fail("Please enter your email.");
+  if (!allow(`forgot:${ipOf(req.headers)}`, 10, 60) || !allow(`forgot:${kind}:${email}`, 5, 60)) return fail(TOO_MANY, 429);
   const sql = requireSql();
   const [user] = await sql`SELECT id FROM users WHERE kind = ${kind} AND lower(email) = ${email} AND active`;
   let devLink: string | undefined;

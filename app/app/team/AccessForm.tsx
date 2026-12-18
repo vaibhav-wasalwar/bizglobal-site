@@ -17,7 +17,7 @@ export default function AccessForm({ person, off, action }: { person?: Person; o
           <div><b>{a.label}</b>{a.note && <span className="muted">{a.note}</span>}</div>
           {!isOn(off, switchOf(a.key)) ? <span className="muted">Not on for your business</span> : (
             <div className="seg3" role="radiogroup" aria-label={a.label}>
-              {LEVELS.map((l) => <label key={l.key} className={l.key}><input type="radio" name={`m_${a.key}`} value={l.key} defaultChecked={levelOf(who, a.key) === l.key} /><span>{l.label}</span></label>)}
+              {LEVELS.filter((l) => !a.onOff || l.key !== "view").map((l) => <label key={l.key} className={l.key}><input type="radio" name={`m_${a.key}`} value={l.key} defaultChecked={levelOf(who, a.key) === l.key} /><span>{a.onOff ? (l.key === "full" ? "Allowed" : "Not allowed") : l.label}</span></label>)}
             </div>
           )}
         </div>

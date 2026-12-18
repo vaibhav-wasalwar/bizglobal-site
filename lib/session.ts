@@ -14,6 +14,9 @@ async function hmac(data: string) {
   return Buffer.from(new Uint8Array(sig)).toString("base64url");
 }
 
+/** A short signature for one value, e.g. an order number, so a link to it can't be guessed. */
+export const shortSig = async (data: string) => (await hmac(`sig:${data}`)).slice(0, 24);
+
 export function safeEqual(a: string, b: string) {
   if (a.length !== b.length) return false;
   let r = 0;

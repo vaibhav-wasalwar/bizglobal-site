@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireSql } from "@/lib/db";
-import { requireBusiness } from "@/lib/biz";
+import { openBusiness } from "@/lib/biz";
 import { isCategory, isPriority, slaHours } from "@/lib/tickets";
 import type { ActionState } from "../actions";
 
@@ -10,7 +10,7 @@ const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim()
 
 /** A business raises a support ticket from its Help page. */
 export async function raiseTicket(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await openBusiness();
   const category = str(f, "category", 30), priority = str(f, "priority", 20);
   const subject = str(f, "subject", 160), link = str(f, "link", 500);
   let body = str(f, "body", 5000);
@@ -36,7 +36,7 @@ export async function raiseTicket(_: ActionState, f: FormData): Promise<ActionSt
 
 /** The business replies on its ticket. A reply on a solved ticket opens it again. */
 export async function businessReply(_: ActionState, f: FormData): Promise<ActionState> {
-  const { me, biz } = await requireBusiness();
+  const { me, biz } = await openBusiness();
   const id = Number(str(f, "ticket_id"));
   const body = str(f, "body", 5000);
   if (body.length < 2) return { error: "Write a message first." };
@@ -53,7 +53,7 @@ export async function businessReply(_: ActionState, f: FormData): Promise<Action
 
 /** The business says the problem is fixed. */
 export async function closeOwnTicket(_: ActionState, f: FormData): Promise<ActionState> {
-  const { biz } = await requireBusiness();
+  const { biz } = await openBusiness();
   const id = Number(str(f, "ticket_id"));
   const sql = requireSql();
   const [t] = await sql`UPDATE tickets SET status = 'solved', solved_at = now(), updated_at = now() WHERE id = ${id} AND business_id = ${biz.id} AND status <> 'solved' RETURNING id`;

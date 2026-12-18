@@ -1,12 +1,14 @@
 import { requireSql } from "@/lib/db";
 import { fail, handler, ok, s } from "@/lib/api";
 import { findPlan, monthlyValue, planLine, readDetails } from "@/lib/signup";
+import { allow, ipOf, TOO_MANY } from "@/lib/limit";
 
 // "Call me instead" in the plan signup pop-up: saves a lead for the BizGlobal team to call back.
-export const POST = handler(async (body) => {
+export const POST = handler(async (body, req) => {
   if (s(body.website)) return ok(); // honeypot
   const { d, error } = readDetails(body, false);
   if (!d) return fail(error!);
+  if (!allow(`lead:${ipOf(req.headers)}`, 15, 60)) return fail(TOO_MANY, 429);
   const plan = await findPlan(d.plan);
   const sql = requireSql();
   // Same phone asked in the last hour: update that lead instead of making a duplicate.

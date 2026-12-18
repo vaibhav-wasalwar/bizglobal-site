@@ -11,8 +11,8 @@ import { brand } from "@/lib/content";
 import ThemeToggle from "@/components/ThemeToggle";
 import AlertPopups from "@/components/AlertPopups";
 
-export default function Shell({ bizName, newOrders = 0, requests = 0, off = [], me, children }: { bizName: string; me: { name: string; role: string; access?: Access }; newOrders?: number; requests?: number; off?: string[]; children: React.ReactNode }) {
-  const shown = (i: { href: string; owner?: boolean }) => { const m = accessForPath(i.href); return (!i.owner || me.role === "owner") && (!m || canOpen(me, off, m)); };
+export default function Shell({ bizName, newOrders = 0, requests = 0, off = [], me, locked = false, children }: { locked?: boolean; bizName: string; me: { name: string; role: string; access?: Access }; newOrders?: number; requests?: number; off?: string[]; children: React.ReactNode }) {
+  const shown = (i: { href: string; owner?: boolean }) => { const m = accessForPath(i.href); return (!locked || i.href === "/app/help") && (!i.owner || me.role === "owner") && (!m || canOpen(me, off, m)); };
   const path = usePathname();
   const here = accessForPath(path ?? "");
   const tab = useSearchParams().get("tab");
@@ -50,7 +50,7 @@ export default function Shell({ bizName, newOrders = 0, requests = 0, off = [], 
         {here && levelOf(me, here) === "view" && <ViewOnly label={accessLabel(here)} />}
         {children}
       </main>
-      <AlertPopups />
+      {!locked && <AlertPopups />}
     </div>
   );
 }

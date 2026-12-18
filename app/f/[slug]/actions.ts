@@ -4,21 +4,13 @@ import { openLink } from "@/lib/public-link";
 import { normalizePhone } from "@/lib/users";
 import { headers } from "next/headers";
 import { complaintWaLink, waMessageLink } from "@/lib/review-link";
+import { allow, ipOf } from "@/lib/limit";
 import { generateReviewText, randomKeywords, type BizInfo } from "@/lib/review-ai";
 
 export type FeedbackState = { done?: boolean; error?: string; googleUrl?: string; whatsappUrl?: string; rating?: number };
 
-// Simple per-IP limit so the public page can't be used to burn the Gemini quota.
-const hits = new Map<string, number[]>();
-function allowed(ip: string) {
-  const now = Date.now();
-  const list = (hits.get(ip) || []).filter((t) => now - t < 10 * 60_000);
-  if (list.length >= 30) return false;
-  list.push(now);
-  hits.set(ip, list);
-  if (hits.size > 5000) hits.clear();
-  return true;
-}
+// Per-address limit so the public page can't be used to burn the Gemini quota or fill a shop with fake ratings.
+const allowed = async (what: "ai" | "rate") => allow(`${what}:${ipOf(await headers())}`, 30, 10);
 
 async function loadBiz(slug: string): Promise<BizInfo | null> {
   const sql = requireSql();
@@ -48,14 +40,12 @@ export async function draftReview(slug: string, rating: number, opts: { keywords
   Promise<{ text?: string; keywords?: string[]; error?: string }> {
   const r = Math.floor(Number(rating));
   if (!(r >= 1 && r <= 5)) return { error: "Please tap a star rating." };
-  const h = await headers();
-  const ip = (h.get("x-forwarded-for") || h.get("x-real-ip") || "anon").split(",")[0].trim();
-  if (!allowed(ip)) return { error: "Too many tries. Please edit the text yourself." };
+  if (!(await allowed("ai"))) return { error: "Too many tries. Please edit the text yourself." };
   try {
     const biz = await loadBiz(slug);
     if (!biz) return { error: "This feedback page no longer exists." };
     const [review, keywords] = await Promise.all([
-      generateReviewText({ biz, rating: r, keywords: cleanWords(opts.keywords), previous: String(opts.previous || "").slice(0, 1000) }),
+      generateReviewText({ biz, rating: r, keywords: cleanWords(opts.keywords), fresh: !!opts.previous }),
       opts.withKeywords ? randomKeywords(biz, r, cleanWords(opts.shown)) : Promise.resolve(undefined),
     ]);
     return { text: review.text, keywords };
@@ -69,6 +59,7 @@ export async function draftReview(slug: string, rating: number, opts: { keywords
 export async function moreKeywords(slug: string, rating: number, shown: string[] = []): Promise<{ keywords?: string[]; error?: string }> {
   const r = Math.floor(Number(rating));
   if (!(r >= 1 && r <= 5)) return { error: "Please tap a star rating." };
+  if (!(await allowed("ai"))) return { error: "Too many tries. Please wait a few minutes." };
   try {
     const biz = await loadBiz(slug);
     if (!biz) return { error: "This feedback page no longer exists." };
@@ -85,6 +76,7 @@ export async function submitFeedback(_: FeedbackState, f: FormData): Promise<Fee
   const rating = Math.floor(Number(f.get("rating")));
   if (!(rating >= 1 && rating <= 5)) return { error: "Please tap a star rating." };
   if (String(f.get("website") || "")) return { done: true }; // honeypot
+  if (!(await allowed("rate"))) return { error: "Too many ratings from this network. Please try again in a few minutes." };
   try {
     const sql = requireSql();
     const link = await openLink(slug);
@@ -94,8 +86,11 @@ export async function submitFeedback(_: FeedbackState, f: FormData): Promise<Fee
     const phone = normalizePhone(String(f.get("phone") || "").slice(0, 30));
     let customerId: number | null = null;
     if (phone) {
+      const [d] = await sql`SELECT count(*)::int AS n FROM feedback WHERE business_id = ${biz.id} AND phone = ${phone} AND created_at > now() - interval '1 day'`;
+      if (d.n >= 5) return { error: "You have already rated this shop today. Thank you!" };
+      // Anyone can type any number here, so this never changes the name of a customer the shop already has.
       const [c] = await sql`INSERT INTO customers (business_id, phone, name) VALUES (${biz.id}, ${phone}, ${String(f.get("name") || "").slice(0, 120)})
-                            ON CONFLICT (business_id, phone) DO UPDATE SET name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE customers.name END
+                            ON CONFLICT (business_id, phone) DO UPDATE SET name = CASE WHEN customers.name = '' THEN excluded.name ELSE customers.name END
                             RETURNING id`;
       customerId = c.id;
     }

@@ -1,4 +1,5 @@
 import { requireSql } from "./db";
+import { planLock } from "./plan-lock";
 import { connected, fill, sendTemplate, firstName } from "./wa";
 
 type Kind = "thanks" | "birthday" | "lapsed";
@@ -8,6 +9,8 @@ const GAP: Record<Kind, string> = { thanks: "7 days", birthday: "300 days", laps
 export async function autoMessage(bizId: number, customerId: number, kind: Kind) {
   try {
     const sql = requireSql();
+    const [b] = await sql`SELECT status, trial_ends_on::text AS trial_ends_on FROM businesses WHERE id = ${bizId}`;
+    if (!b || planLock(b)) return;
     const [s] = await sql`SELECT * FROM wa_settings WHERE business_id = ${bizId}`;
     if (!connected(s as never)) return;
     const tplId = kind === "thanks" ? s.auto_thanks : kind === "birthday" ? s.auto_birthday : s.auto_lapsed;

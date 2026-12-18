@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { phoneOk, str } from "@/lib/validate";
+import { allow, ipOf, TOO_MANY } from "@/lib/limit";
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
   if (!name) return NextResponse.json({ error: "Please enter your name." }, { status: 400 });
   if (!phoneOk(phone)) return NextResponse.json({ error: "Please enter a valid phone number." }, { status: 400 });
 
+  if (!allow(`lead:${ipOf(req.headers)}`, 15, 60)) return NextResponse.json({ error: TOO_MANY }, { status: 429 });
   const sql = getSql();
   if (!sql) return NextResponse.json({ error: "Database is not configured." }, { status: 503 });
   try {

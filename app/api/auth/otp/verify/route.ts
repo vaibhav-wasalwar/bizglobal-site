@@ -3,13 +3,15 @@ import { fail, handler, ok, s } from "@/lib/api";
 import { checkOtp } from "@/lib/otp";
 import { KINDS, normalizePhone, startUserSession, type Kind } from "@/lib/users";
 import { audit } from "@/lib/team";
+import { allow, ipOf, TOO_MANY } from "@/lib/limit";
 
-export const POST = handler(async (body) => {
+export const POST = handler(async (body, req) => {
   const kind = s(body.kind) as Kind;
   if (!KINDS.includes(kind)) return fail("Unknown account type.");
   const phone = normalizePhone(s(body.phone, 30));
   const code = s(body.code, 10);
   if (!phone || !/^\d{6}$/.test(code)) return fail("Please enter the 6-digit code.");
+  if (!allow(`verify:${ipOf(req.headers)}`, 30, 15)) return fail(TOO_MANY, 429);
 
   const res = await checkOtp(phone, kind, code);
   if (!res.ok) return fail(res.error!, 401);

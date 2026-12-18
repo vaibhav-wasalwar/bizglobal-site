@@ -2,9 +2,13 @@ import { NextResponse } from "next/server";
 import { requireSql } from "@/lib/db";
 import { openLink } from "@/lib/public-link";
 import { fail } from "@/lib/api";
+import { safeEqual, shortSig } from "@/lib/session";
 
-export async function GET(_: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
+// Only the guest who placed the order gets its key, so changing the number in the address shows nothing.
+export async function GET(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
+  const key = new URL(req.url).searchParams.get("k") || "";
+  if (!/^\d{1,15}$/.test(id) || !safeEqual(key, await shortSig(`order:${id}`))) return fail("Order not found.", 404);
   const link = await openLink(slug);
   if (!link) return fail("Order not found.", 404);
   const sql = requireSql();

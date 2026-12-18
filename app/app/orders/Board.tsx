@@ -35,7 +35,7 @@ function chime() {
   } catch { /* no audio */ }
 }
 
-export default function Board({ initial }: { initial: Order[] }) {
+export default function Board({ initial, codes }: { initial: Order[]; codes: boolean }) {
   const router = useRouter();
   const [orders, setOrders] = useState(initial);
   const [sound, setSound] = useState(true);
@@ -114,6 +114,7 @@ export default function Board({ initial }: { initial: Order[] }) {
                     <span className="muted">#{o.id} · {mins(o.created_at)} min{o.source === "qr" ? " · QR" : ""}</span>
                   </div>
                   {(o.customer_name || o.phone) && <div className="muted oc-who">{[o.customer_name, o.phone && `+${o.phone}`].filter(Boolean).join(" · ")}</div>}
+                  {!codes && o.source === "qr" && c.key === "new" && <div className="note">⚠ Number not checked. Confirm with the {o.table_name ? "table" : "guest"} before you accept.</div>}
                   <ul>{o.items.map((i, n) => <li key={n}><b>{i.qty} ×</b> {i.name}</li>)}</ul>
                   {o.note && <div className="note">📝 {o.note}</div>}
                   <div className="oc-foot">

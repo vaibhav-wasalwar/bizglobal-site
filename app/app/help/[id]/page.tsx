@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ActionForm from "@/components/ActionForm";
 import { requireSql } from "@/lib/db";
-import { fmtDate, requireBusiness } from "@/lib/biz";
+import { fmtDate, openBusiness } from "@/lib/biz";
 import { businessStatus, categoryLabel } from "@/lib/tickets";
 import ReplyBox from "@/components/TicketReplyBox";
 import { businessReply, closeOwnTicket } from "../actions";
@@ -11,7 +11,7 @@ export const metadata = { title: "Support ticket" };
 type R = Record<string, unknown>;
 
 export default async function HelpTicketPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> }) {
-  const [{ biz }, { id }, sp] = await Promise.all([requireBusiness(), params, searchParams]);
+  const [{ biz }, { id }, sp] = await Promise.all([openBusiness(), params, searchParams]);
   const tid = Number(id);
   if (!Number.isInteger(tid) || tid <= 0) notFound();
   const sql = requireSql();

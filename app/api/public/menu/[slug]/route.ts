@@ -1,20 +1,23 @@
 import { NextResponse } from "next/server";
 import { requireSql } from "@/lib/db";
 import { openLink } from "@/lib/public-link";
-import { blockMessage, guestState, placeGuestOrder } from "@/lib/guest-orders";
+import { blockMessage, guestState, placeGuestOrder, tooManyWaiting } from "@/lib/guest-orders";
 import { orderLines } from "@/lib/orders";
 import { fail, ok } from "@/lib/api";
 import { checkOtp, useOtp } from "@/lib/otp";
 import { normalizePhone } from "@/lib/users";
 import { orderOtpOn } from "@/lib/whatsapp";
+import { planLock } from "@/lib/plan-lock";
+import { shortSig } from "@/lib/session";
+import { allow, ipOf, TOO_MANY } from "@/lib/limit";
 
 async function bizByLink(key: string) {
   const sql = requireSql();
   const link = await openLink(key);
   if (!link) return null;
-  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices FROM businesses WHERE id = ${link.bizId}
+  const [b] = await sql`SELECT id, name, city, menu_ordering, menu_show_prices, status, trial_ends_on::text AS trial_ends_on FROM businesses WHERE id = ${link.bizId}
     AND NOT EXISTS (SELECT 1 FROM business_modules m WHERE m.business_id = businesses.id AND m.module = 'qr_menu' AND NOT m.enabled)`; // team can switch the QR menu off
-  return b ? { id: b.id, name: b.name, city: b.city, menu_ordering: b.menu_ordering, menu_show_prices: b.menu_show_prices, fixedTable: link.fixedTable ? link.table : "" } : null;
+  return b ? { id: b.id, name: b.name, city: b.city, menu_ordering: b.menu_ordering && !planLock(b), menu_show_prices: b.menu_show_prices, fixedTable: link.fixedTable ? link.table : "" } : null;
 }
 
 export async function GET(_: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -37,6 +40,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     if (body.website) return ok({ order_id: 0, total: 0 }); // honeypot
     if (!b.menu_ordering) return fail("Ordering from the table is turned off. Please order at the counter.", 403);
+    if (!allow(`order:${b.id}:${ipOf(req.headers)}`, 40, 10)) return fail(TOO_MANY, 429); // one shared Wi-Fi can have many guests
     const name = String(body.name || "").trim();
     const phone = normalizePhone(String(body.phone || ""));
     if (name.length < 2) return fail("Please enter your name.");
@@ -54,6 +58,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     const table = b.fixedTable || String(body.table || "").trim().slice(0, 30);
     const st = await guestState(bizId, table, phone);
     if (st.block) return fail(blockMessage(st.block, otpOn), 409);
+    if (!otpOn) {
+      const full = await tooManyWaiting(bizId, table, phone);
+      if (full) return fail(full, 429);
+    }
     const choice = body.bill_choice === "join" || body.bill_choice === "separate" ? body.bill_choice : null;
     if (st.running && !choice) return NextResponse.json({ error: "Please choose one bill or a separate bill.", need_choice: true,
       ...(otpOn ? { running: { count: st.running.count, total: st.running.total } } : {}) }, { status: 409 });
@@ -61,7 +69,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     if (l.error !== undefined) return fail(l.error);
     if (otpOn && !(await useOtp(otpId))) return fail("This code was already used. Please ask for a new one.", 401);
     const r = await placeGuestOrder(bizId, { table, name, phone, note: String(body.note || ""), lines: l.lines, total: l.total, join: choice === "join" });
-    return r.block ? fail(blockMessage(r.block, otpOn), 409) : ok({ order_id: r.order_id, total: r.total });
+    return r.block ? fail(blockMessage(r.block, otpOn), 409) : ok({ order_id: r.order_id, total: r.total, key: await shortSig(`order:${r.order_id}`) });
   } catch (e) {
     console.error("[public order]", (e as Error).message);
     return fail("Could not place your order. Please ask the staff.", 500);

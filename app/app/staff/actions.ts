@@ -29,6 +29,9 @@ export async function saveStaff(_: ActionState, f: FormData): Promise<ActionStat
     const left = active ? null : str(f, "left_on", 10) || todayIST();
     if (left && !isDay(left)) return { error: "That leaving date doesn't look right." };
     if (left && joined && left < joined) return { error: "The leaving date is before the joining date." };
+    // The mobile number opens the staff app (salary, documents), so only people who may see those can change it.
+    const [old] = await sql`SELECT phone FROM staff WHERE id = ${id} AND business_id = ${biz.id}`;
+    if (old && String(old.phone) !== phone && !(await canEditPrivate(me))) return { error: "Only the owner, or people who can change salaries, can change a mobile number. It opens the person's staff app." };
     await sql`UPDATE staff SET name = ${name}, phone = ${phone}, role = ${role}, joined_on = ${joined}::date, active = ${active}, left_on = ${left}::date
               WHERE id = ${id} AND business_id = ${biz.id}`;
     logActivity(me, "staff", `Changed details of ${name}${active ? "" : " (left)"}`);

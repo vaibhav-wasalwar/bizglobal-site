@@ -3,7 +3,8 @@
 // the Business Profile APIs for that Google Cloud project). Without them the page runs in paste mode.
 import { requireSql } from "./db";
 import { templateReply } from "./google";
-import { aiConfigured, writeOwnerReply, type ReplyBiz } from "./reply-ai";
+import { planLock } from "./plan-lock";
+import { aiConfigured, talksToAi, writeOwnerReply, type ReplyBiz } from "./reply-ai";
 
 export const gbpConfigured = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 export const redirectUri = (origin: string) => `${(process.env.NEXT_PUBLIC_SITE_URL || origin).replace(/\/+$/, "")}/api/google/callback`;
@@ -84,7 +85,7 @@ export async function replyBiz(bizId: number): Promise<ReplyBiz> {
 export async function replyFor(s: ReplySettings, biz: ReplyBiz, r: { rating: number; reviewer: string; comment: string }) {
   const tpl = s.reply_style === "template" ? templateReply(s, r.rating, r.reviewer) : "";
   const text = tpl || (await writeOwnerReply({ biz, ...r })).text;
-  const post = (s.reply_style !== "template" || !!tpl) && (r.rating >= 3 || s.auto_low);
+  const post = (s.reply_style !== "template" || !!tpl) && (r.rating >= 3 || s.auto_low) && !talksToAi(`${r.comment} ${r.reviewer}`);
   return { text, post };
 }
 const reviewsPath = (s: Settings) => `https://mybusiness.googleapis.com/v4/${s.account_name}/${s.location_name}/reviews`;
@@ -156,7 +157,9 @@ export async function postReply(bizId: number, id: number, text: string, source:
 export async function syncAll() {
   if (!gbpConfigured()) return 0;
   const sql = requireSql();
-  const list = await sql`SELECT business_id FROM google_settings WHERE auto_reply AND refresh_token IS NOT NULL AND location_name <> ''`;
+  const all = await sql`SELECT g.business_id, b.status, b.trial_ends_on::text AS trial_ends_on FROM google_settings g JOIN businesses b ON b.id = g.business_id
+    WHERE g.auto_reply AND g.refresh_token IS NOT NULL AND g.location_name <> ''`;
+  const list = all.filter((x) => !planLock(x));
   let n = 0;
   for (const s of list) { try { n += (await syncReviews(Number(s.business_id), 40)).replied; } catch { /* error saved on the business */ } }
   return n;

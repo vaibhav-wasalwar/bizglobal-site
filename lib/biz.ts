@@ -1,3 +1,4 @@
+import { LOCK_TEXT, planLock } from "./plan-lock";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { requireSql } from "./db";
@@ -15,6 +16,7 @@ export type Business = {
 };
 
 export type FullBusiness = Business & {
+  status: string; trial_ends_on: string | null;
   address: string; category: string; description: string; gstin: string; gst_inclusive: boolean; new_orders: number;
   off_modules: string[]; // modules the BizGlobal team switched off for this business
 };
@@ -22,10 +24,11 @@ export type FullBusiness = Business & {
 type Saved = { staff_private: boolean; levels: unknown };
 
 /**
- * For pages under /app: the signed-in business user and their business, or redirect.
+ * The signed-in business user and their business, or redirect. Also opens when the trial is over or the account is paused,
+ * so only the app frame, the plan page and Help use it. Everything else uses requireBusiness().
  * One database round trip (user + business + new-order count), shared by the layout and the page.
  */
-export const requireBusiness = cache(async (): Promise<{ me: User; biz: FullBusiness }> => {
+export const openBusiness = cache(async (): Promise<{ me: User; biz: FullBusiness }> => {
   const claims = await sessionClaims();
   if (!claims) redirect("/login");
   if (claims.kind !== "business") redirect("/account");
@@ -46,6 +49,13 @@ export const requireBusiness = cache(async (): Promise<{ me: User; biz: FullBusi
   if (!biz.feedback_slug) biz.feedback_slug = await ensureSlug(biz);
   return { me: { ...me, access: readAccess(levels, staff_private) } as User, biz };
 });
+
+/** For pages and actions under /app: the same, but goes to the plan page when the trial is over or the account is paused. */
+export async function requireBusiness() {
+  const ctx = await openBusiness();
+  if (planLock(ctx.biz)) redirect("/app/plan");
+  return ctx;
+}
 
 /**
  * The signed-in user's business id, read from the signed cookie without a database call,
@@ -76,6 +86,11 @@ type Ctx = { me: User; biz: FullBusiness };
  * Pass module keys to also return null when this person can't open any of them.
  */
 export async function apiBusiness(...modules: AccessKey[]): Promise<Ctx | null> {
+  const ctx = await loadApi(...modules);
+  return ctx && !planLock(ctx.biz) ? ctx : null;
+}
+
+async function loadApi(...modules: AccessKey[]): Promise<Ctx | null> {
   const claims = await sessionClaims();
   if (!claims || claims.kind !== "business") return null;
   const sql = requireSql();
@@ -96,8 +111,10 @@ export async function apiBusiness(...modules: AccessKey[]): Promise<Ctx | null> 
  * With several modules, having one of them is enough.
  */
 export async function apiModule(need: "view" | "full", ...modules: AccessKey[]): Promise<Ctx | Response> {
-  const ctx = await apiBusiness();
+  const ctx = await loadApi();
   if (!ctx) return fail("Please sign in again.", 401);
+  const lock = planLock(ctx.biz);
+  if (lock) return fail(LOCK_TEXT[lock], 403);
   const on = modules.filter((m) => isOn(ctx.biz.off_modules, switchOf(m)));
   const name = accessLabel(modules[0]);
   if (!on.length) return fail(`${name} is not switched on for your business.`, 403);

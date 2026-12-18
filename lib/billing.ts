@@ -6,6 +6,9 @@ import { applyLoyalty, checkCoupon, program, progressLine, type Program } from "
 import { normalizePhone } from "./users";
 import { n } from "./biz";
 import { syncBillStock } from "./inventory";
+import { claim, claimError } from "./claim";
+import { MAX_STAFF_OFF } from "./access";
+import { NO_CUSTOM } from "./orders";
 
 
 type Biz = Parameters<typeof program>[0] & { id: number; gst_inclusive: boolean };
@@ -15,8 +18,23 @@ export type BillInput = {
   coupon?: string; extra_discount?: number; redeem?: boolean; redeem_points?: number; order_id?: number; order_ids?: number[];
 };
 
-/** Resolves cart lines against the menu (GST rate always comes from the menu item). */
-export async function resolveLines(bizId: number, items: BillInput["items"]): Promise<{ lines?: Line[]; error?: string }> {
+const MAX_PRICE = 1_000_000;
+const priceKey = (id: unknown, price: unknown) => `${Number(id)}|${Number(price).toFixed(2)}`;
+/** Every price on these saved lines, for menu items (by id) and custom items (by name). */
+const agreedOn = (rows: Record<string, unknown>[]) => new Set(rows.flatMap((i) => [...(i.item_id ? [priceKey(i.item_id, i.price)] : []), `${i.name}|${Number(i.price).toFixed(2)}`]));
+
+/** Extra discount this person may give on a bill of `gross`. `free`: the owner, or someone with the "discount" access. `rate`: what the bill already had. */
+const tooMuchOff = (extra: number, gross: number, free: boolean, rate = 0) => {
+  const max = Math.round(gross * Math.max(MAX_STAFF_OFF / 100, rate) * 100) / 100;
+  return !free && extra > max + 0.01 ? `You can give up to ₹${max} extra discount on this bill. Ask the owner for more.` : "";
+};
+
+/**
+ * Resolves cart lines against the menu. Price and GST rate of a menu item come from the menu, not from the browser.
+ * `agreed`: other prices that are fine for an item, because it was already ordered or billed at that price.
+ * `free`: this person may add new custom items.
+ */
+export async function resolveLines(bizId: number, items: BillInput["items"], agreed: Set<string> = new Set(), free = false): Promise<{ lines?: Line[]; error?: string }> {
   const list = (Array.isArray(items) ? items : []).slice(0, 200);
   if (!list.length) return { error: "Add at least one item to the bill." };
   const sql = requireSql();
@@ -30,25 +48,32 @@ export async function resolveLines(bizId: number, items: BillInput["items"]): Pr
     if (i.id) {
       const m = byId.get(Number(i.id));
       if (!m) return { error: "An item on this bill is no longer on your menu." };
-      const price = i.price != null && Number(i.price) >= 0 ? Number(i.price) : n(m.price);
+      const price = i.price != null && agreed.has(priceKey(m.id, i.price)) ? Number(i.price) : n(m.price);
       lines.push({ item_id: Number(m.id), name: String(m.name), price, qty, gst_rate: n(m.gst_rate) });
     } else {
       const name = String(i.name || "").trim().slice(0, 120);
       const price = Number(i.price);
-      if (!name || !(price >= 0)) return { error: "Custom items need a name and a price." };
+      if (!name || !(price >= 0 && price <= MAX_PRICE)) return { error: "Custom items need a name and a price." };
+      if (!free && !agreed.has(`${name}|${price.toFixed(2)}`)) return { error: NO_CUSTOM };
       lines.push({ item_id: null, name, price, qty, gst_rate: Math.min(28, Math.max(0, Number(i.gst_rate) || 0)) });
     }
   }
   return { lines };
 }
 
+const orderIdsOf = (b: BillInput) => [...new Set([...(Array.isArray(b.order_ids) ? b.order_ids : []), b.order_id].map(Number).filter((x) => Number.isSafeInteger(x) && x > 0))].slice(0, 100);
+
 /** Works out discounts (coupon, loyalty, extra) without saving anything. */
-export async function priceBill(biz: Biz, body: BillInput) {
+export async function priceBill(biz: Biz, body: BillInput, free = false) {
   const sql = requireSql();
-  const { lines, error } = await resolveLines(biz.id, body.items);
+  const ids = orderIdsOf(body);
+  const ordered = ids.length ? await sql`SELECT i.item_id, i.name, i.price FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.business_id = ${biz.id} AND o.id = ANY(${ids})` : [];
+  const { lines, error } = await resolveLines(biz.id, body.items, agreedOn(ordered), free);
   if (error || !lines) return { error };
   const gross = lines.reduce((s, l) => s + l.price * l.qty, 0);
   let discount = Math.max(0, Number(body.extra_discount) || 0);
+  const over = tooMuchOff(discount, gross, free);
+  if (over) return { error: over };
   const notes: string[] = [];
   const phone = body.phone ? normalizePhone(String(body.phone).slice(0, 30)) : "";
   if (body.phone && !phone) return { error: "That mobile number doesn't look right." };
@@ -78,14 +103,14 @@ export async function priceBill(biz: Biz, body: BillInput) {
   return { lines, totals, coupon, code, phone, customer, loyalty, program: p, balance, notes };
 }
 
-export async function saveBill(biz: Biz, userId: number, body: BillInput) {
+export async function saveBill(biz: Biz, userId: number, body: BillInput, free = false) {
   const sql = requireSql();
-  const orderIds = [...new Set([...(Array.isArray(body.order_ids) ? body.order_ids : []), body.order_id].map(Number).filter((x) => x > 0))].slice(0, 100);
+  const orderIds = orderIdsOf(body);
   if (orderIds.length) {
     const closed = await sql`SELECT id FROM orders WHERE id = ANY(${orderIds}) AND business_id = ${biz.id} AND status IN ('billed', 'cancelled') ORDER BY id`;
     if (closed.length) return { error: `Order ${closed.map((o) => `#${o.id}`).join(", ")} was already billed or cancelled. Check the table and try again.` };
   }
-  const pr = await priceBill(biz, body);
+  const pr = await priceBill(biz, body, free);
   if (pr.error || !pr.lines || !pr.totals || !pr.loyalty) return { error: pr.error };
   const { lines, totals, coupon, code, phone, loyalty: l } = pr;
   const p = pr.program as Program;
@@ -93,42 +118,45 @@ export async function saveBill(biz: Biz, userId: number, body: BillInput) {
   const name = String(body.name || "").trim().slice(0, 120);
   const table = String(body.table_name || "").trim().slice(0, 30);
 
-  let customerId: number | null = null;
-  let reward = "";
-  if (phone) {
-    const [c] = await sql`INSERT INTO customers (business_id, phone, name, stamps, points) VALUES (${biz.id}, ${phone}, ${name}, ${l.stampsEarned}, ${l.pointsEarned})
+  // Everything below is saved together or not at all, and the bills of one business are saved one at a time,
+  // so two phones can't use the same coupon or reward, or bill the same order, at the same moment.
+  const q = claim(sql, { bizId: biz.id, phone, couponId: coupon?.id, orderIds, stamps: l.redeemed ? p.needed : 0, points: l.pointsRedeemed });
+  const add = (x: (typeof q)[number]) => q.push(x) - 1;
+  const newBill = sql`currval(pg_get_serial_sequence('bills', 'id'))`; // the bill saved in this transaction
+  const who = sql`(SELECT id FROM customers WHERE business_id = ${biz.id} AND phone = ${phone} AND phone <> '')`;
+  const custAt = phone ? add(sql`INSERT INTO customers (business_id, phone, name, stamps, points) VALUES (${biz.id}, ${phone}, ${name}, ${l.stampsEarned}, ${l.pointsEarned})
       ON CONFLICT (business_id, phone) DO UPDATE SET
         name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE customers.name END,
         stamps = greatest(customers.stamps + ${l.stampsEarned} - ${l.redeemed ? p.needed : 0}, 0),
         points = greatest(customers.points + ${l.pointsEarned} - ${l.pointsRedeemed}, 0),
         rewards = customers.rewards + ${l.redeemed ? 1 : 0}
-      RETURNING id, stamps, points, name`;
-    customerId = Number(c.id);
+      RETURNING id, stamps, points, name`) : -1;
+  const billAt = add(sql`INSERT INTO bills (business_id, bill_no, customer_id, customer_name, phone, table_name, subtotal, discount, taxable, gst, total, payment_mode, coupon_code, created_by)
+      VALUES (${biz.id}, (SELECT coalesce(max(bill_no), 0) + 1 FROM bills WHERE business_id = ${biz.id}), ${who}, ${name}, ${phone}, ${table},
+              ${totals.subtotal}, ${totals.discount}, ${totals.taxable}, ${totals.gst}, ${totals.total}, ${mode}, ${code || null}, ${userId})
+      RETURNING id, bill_no`);
+  add(sql`INSERT INTO bill_items (bill_id, item_id, name, price, qty, gst_rate)
+      SELECT ${newBill}, x.item_id, x.name, x.price, x.qty, x.gst_rate
+      FROM jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) AS x(item_id bigint, name text, price numeric, qty numeric, gst_rate numeric)`);
+  for (const ln of lines) if (ln.item_id) add(sql`UPDATE menu_items SET stock = greatest(stock - ${ln.qty}, 0) WHERE id = ${ln.item_id} AND stock IS NOT NULL`);
+  if (coupon) add(sql`UPDATE coupons SET uses = uses + 1 WHERE id = ${coupon.id}`);
+  if (phone) add(sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, points_earned, points_redeemed, created_by, bill_id)
+      VALUES (${biz.id}, ${who}, ${Math.round(totals.total)}, ${l.stampsEarned}, ${l.redeemed}, ${Math.round(totals.discount)}, ${code || null}, ${l.pointsEarned}, ${l.pointsRedeemed}, ${userId}, ${newBill})`);
+  if (orderIds.length) add(sql`UPDATE orders SET status = 'billed', bill_id = ${newBill} WHERE id = ANY(${orderIds}) AND business_id = ${biz.id}`);
+
+  let res: Record<string, unknown>[][];
+  try { res = (await sql.transaction(q)) as Record<string, unknown>[][]; }
+  catch (e) { const why = claimError(e); if (why) return { error: why }; throw e; }
+  const bill = res[billAt][0], billId = Number(bill.id);
+  let reward = "";
+  if (phone) {
+    const c = res[custAt][0], cid = Number(c.id);
     reward = progressLine(p, String(c.name || name || "Customer"), { stamps: Number(c.stamps), points: Number(c.points) }).replace(/[.!]$/, "");
     if (l.pointsEarned) reward = `+${l.pointsEarned} points. ${reward}`;
+    after(() => autoMessage(biz.id, cid, "thanks"));
   }
-
-  let bill: Record<string, unknown> | undefined;
-  for (let attempt = 0; attempt < 5 && !bill; attempt++) {
-    try {
-      [bill] = await sql`INSERT INTO bills (business_id, bill_no, customer_id, customer_name, phone, table_name, subtotal, discount, taxable, gst, total, payment_mode, coupon_code, created_by)
-        VALUES (${biz.id}, (SELECT coalesce(max(bill_no), 0) + 1 FROM bills WHERE business_id = ${biz.id}), ${customerId}, ${name}, ${phone}, ${table},
-                ${totals.subtotal}, ${totals.discount}, ${totals.taxable}, ${totals.gst}, ${totals.total}, ${mode}, ${code || null}, ${userId})
-        RETURNING id, bill_no`;
-    } catch (e) { if (!/duplicate key/i.test((e as Error).message) || attempt === 4) throw e; }
-  }
-  const billId = Number(bill!.id);
-  await sql`INSERT INTO bill_items (bill_id, item_id, name, price, qty, gst_rate)
-            SELECT ${billId}, x.item_id, x.name, x.price, x.qty, x.gst_rate
-            FROM jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) AS x(item_id bigint, name text, price numeric, qty numeric, gst_rate numeric)`;
-  for (const ln of lines) if (ln.item_id) await sql`UPDATE menu_items SET stock = greatest(stock - ${ln.qty}, 0) WHERE id = ${ln.item_id} AND stock IS NOT NULL`;
-  if (coupon) await sql`UPDATE coupons SET uses = uses + 1 WHERE id = ${coupon.id}`;
-  if (customerId) await sql`INSERT INTO visits (business_id, customer_id, amount, stamps_added, reward_redeemed, discount, coupon_code, points_earned, points_redeemed, created_by, bill_id)
-      VALUES (${biz.id}, ${customerId}, ${Math.round(totals.total)}, ${l.stampsEarned}, ${l.redeemed}, ${Math.round(totals.discount)}, ${code || null}, ${l.pointsEarned}, ${l.pointsRedeemed}, ${userId}, ${billId})`;
-  if (customerId) { const cid = customerId; after(() => autoMessage(biz.id, cid, "thanks")); }
-  if (orderIds.length) await sql`UPDATE orders SET status = 'billed', bill_id = ${billId} WHERE id = ANY(${orderIds}) AND business_id = ${biz.id} AND status <> 'billed'`;
   after(() => syncBillStock(biz.id, billId, userId)); // ingredients, from the dishes' recipes
-  return { id: billId, bill_no: Number(bill!.bill_no), totals: { subtotal: totals.subtotal, discount: totals.discount, taxable: totals.taxable, gst: totals.gst, total: totals.total }, reward };
+  return { id: billId, bill_no: Number(bill.bill_no), totals: { subtotal: totals.subtotal, discount: totals.discount, taxable: totals.taxable, gst: totals.gst, total: totals.total }, reward };
 }
 
 export async function cancelBill(biz: Biz, billId: number) {
@@ -165,12 +193,15 @@ async function loadSaved(biz: Biz, billId: number) {
 }
 
 /** Prices the new item list for a saved bill (nothing is saved). */
-async function priceEdit(biz: Biz, bill: SavedBill, visit: SavedVisit, items: BillInput["items"], extra: number) {
+async function priceEdit(biz: Biz, bill: SavedBill, visit: SavedVisit, items: BillInput["items"], extra: number, free = false, rate = 0) {
   const sql = requireSql();
-  const { lines, error } = await resolveLines(biz.id, items);
+  const billed = await sql`SELECT item_id, name, price FROM bill_items WHERE bill_id = ${bill.id}`;
+  const { lines, error } = await resolveLines(biz.id, items, agreedOn(billed), free);
   if (error || !lines) return { error };
   const gross = lines.reduce((s, l) => s + l.price * l.qty, 0);
   let discount = Math.max(0, Number(extra) || 0);
+  const over = tooMuchOff(discount, gross, free, rate);
+  if (over) return { error: over };
   const code = bill.coupon_code || "";
   if (code) {
     // The coupon was checked when the bill was first saved, so only its value is worked out again.
@@ -204,7 +235,7 @@ export async function billForEdit(biz: Biz, billId: number) {
   const items = await sql`SELECT m.id AS item_id, bi.name, bi.price, bi.qty, bi.gst_rate FROM bill_items bi
     LEFT JOIN menu_items m ON m.id = bi.item_id AND m.business_id = ${biz.id} WHERE bi.bill_id = ${billId} ORDER BY bi.id`;
   const lines = items.map((i) => (i.item_id ? { id: Number(i.item_id), price: n(i.price), qty: n(i.qty) } : { name: String(i.name), price: n(i.price), qty: n(i.qty), gst_rate: n(i.gst_rate) }));
-  const base = await priceEdit(biz, s.bill, s.visit, lines, 0);
+  const base = await priceEdit(biz, s.bill, s.visit, lines, 0, true);
   const extra = base.totals ? Math.max(0, Math.round((n(s.bill.discount) - base.totals.discount) * 100) / 100) : 0;
   const b = s.bill;
   return {
@@ -216,12 +247,15 @@ export async function billForEdit(biz: Biz, billId: number) {
 }
 
 /** Preview ({preview:true}) or save new items/totals into a saved bill. */
-export async function updateBill(biz: Biz, billId: number, body: BillInput & { preview?: boolean }) {
+export async function updateBill(biz: Biz, billId: number, body: BillInput & { preview?: boolean }, free = false) {
   const sql = requireSql();
   const s = await loadSaved(biz, billId);
   if (s.error || !s.bill) return { error: s.error };
   const { bill, visit } = s;
-  const pr = await priceEdit(biz, bill, visit, body.items, Number(body.extra_discount) || 0);
+  // A discount the owner gave stays in the same proportion when a store manager adds items.
+  const had = free ? null : (await billForEdit(biz, billId)).bill;
+  const rate = had && n(bill.subtotal) > 0 ? had.extra_discount / n(bill.subtotal) : 0;
+  const pr = await priceEdit(biz, bill, visit, body.items, Number(body.extra_discount) || 0, free, rate);
   if (pr.error || !pr.lines || !pr.totals) return { error: pr.error };
   const { lines, totals } = pr;
   const p = program(biz);

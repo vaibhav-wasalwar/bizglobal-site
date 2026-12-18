@@ -15,11 +15,13 @@ export async function ordersWithItems(bizId: number, all = false) {
   return orders;
 }
 
+export const NO_CUSTOM = "Only the owner, or people they allow, can add a custom item.";
+
 type OrderLine = { item_id: number | null; name: string; price: number; qty: number };
 type OrderItems = { id?: number; name?: string; price?: number; qty?: number }[];
 
 /** Checks the items against the menu. Prices of menu items always come from the database. */
-export async function orderLines(bizId: number, items: OrderItems, publicOnly = false): Promise<{ error: string; lines?: undefined; total?: undefined } | { error?: undefined; lines: OrderLine[]; total: number }> {
+export async function orderLines(bizId: number, items: OrderItems, publicOnly = false, custom = true): Promise<{ error: string; lines?: undefined; total?: undefined } | { error?: undefined; lines: OrderLine[]; total: number }> {
   const sql = requireSql();
   const list = (Array.isArray(items) ? items : []).slice(0, 100);
   if (!list.length) return { error: "Your order is empty." };
@@ -37,7 +39,8 @@ export async function orderLines(bizId: number, items: OrderItems, publicOnly = 
       if (!m) return { error: "Some items are no longer available. Please refresh the menu." };
       lines.push({ item_id: Number(m.id), name: String(m.name), price: Number(m.price), qty });
     } else if (!publicOnly && i.name) {
-      lines.push({ item_id: null, name: String(i.name).slice(0, 120), price: Math.max(0, Number(i.price) || 0), qty });
+      if (!custom) return { error: NO_CUSTOM };
+      lines.push({ item_id: null, name: String(i.name).slice(0, 120), price: Math.min(1_000_000, Math.max(0, Number(i.price) || 0)), qty });
     }
   }
   if (!lines.length) return { error: "Your order is empty." };
@@ -51,10 +54,10 @@ export async function saveOrderLines(orderId: number, lines: OrderLine[]) {
 
 /** Orders taken by staff (POS). Guest orders from the QR menu go through lib/guest-orders.ts. */
 export async function createOrder(bizId: number, input: {
-  items: OrderItems; table?: string; name?: string; phone?: string; note?: string; source: "qr" | "pos"; status: "new" | "preparing";
+  items: OrderItems; table?: string; name?: string; phone?: string; note?: string; source: "qr" | "pos"; status: "new" | "preparing"; custom: boolean;
 }) {
   const sql = requireSql();
-  const { error, lines, total } = await orderLines(bizId, input.items);
+  const { error, lines, total } = await orderLines(bizId, input.items, false, input.custom);
   if (error !== undefined) return { error };
   const [o] = await sql`INSERT INTO orders (business_id, table_name, customer_name, phone, note, source, status, total)
     VALUES (${bizId}, ${String(input.table || "").slice(0, 30)}, ${String(input.name || "").slice(0, 60)}, ${String(input.phone || "").replace(/\D/g, "").slice(0, 15)},

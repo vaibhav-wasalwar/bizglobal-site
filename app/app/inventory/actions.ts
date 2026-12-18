@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requireSql } from "@/lib/db";
+import { realImage } from "@/lib/real-image";
 import { requireModule, todayIST } from "@/lib/biz";
 import { logActivity } from "@/lib/activity";
 import { addItem, cancelPurchase, closeBatch, listItems, logWaste, saveCount, savePurchase, undoWaste, WASTE_REASONS, HOUR, type Counted, type PurchaseLine } from "@/lib/inventory";
@@ -34,7 +35,7 @@ export async function saveItem(_: ActionState, f: FormData): Promise<ActionState
   if (same) return { error: `${name} is already on your list.` };
   const group = GROUPS.includes(str(f, "group")) ? str(f, "group") : "";
   const photo = str(f, "photo", 40_000);
-  if (photo && (photo.length > 30_000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))) return { error: "That photo can't be used. Pick a JPG or PNG." };
+  if (photo && (photo.length > 30_000 || !realImage(photo))) return { error: "That photo can't be used. Pick a JPG or PNG." };
   const codes = (await sql`SELECT code FROM inventory_items WHERE business_id = ${biz.id} AND active AND code <> '' AND id <> ${id}`).map((r) => String(r.code));
   const code = str(f, "code", 20).toUpperCase() || nextCode(group, codes);
   if (codes.includes(code)) return { error: `Code ${code} is already used by another item.` };

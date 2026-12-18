@@ -17,7 +17,9 @@ export default function AdminLoginForm({ next }: { next: string }) {
       body: JSON.stringify(data),
     }).catch(() => null);
     if (res?.ok) {
-      window.location.href = next.startsWith("/") && !next.startsWith("//") ? next : "/admin";
+      // Only ever go on to a page of this site (browsers read "/\\evil.com" as another site).
+      const to = new URL(next, window.location.origin);
+      window.location.href = to.origin === window.location.origin ? to.pathname + to.search : "/admin";
       return;
     }
     const body = await res?.json().catch(() => ({}));
