@@ -26,7 +26,7 @@ export const POST = handler(async (body) => {
     return ok({ trialEndsOn: u.trial_ends_on, status: "trial" });
   }
 
-  // Already active (or paused): no payment gateway yet, so the team handles the switch.
+  // Already active (or paused): the team handles a plan switch (the owner can also pay online under Plan & billing).
   const [lead] = await sql`
     INSERT INTO leads (name, phone, business, city, email, message, source, stage, plan_id, value, business_id, next_follow_up)
     VALUES (${me.name}, ${b.phone || me.phone || ""}, ${b.name}, ${b.city}, ${me.email ?? ""}, ${`Wants to switch plan: ${planLine(plan, d)}`},

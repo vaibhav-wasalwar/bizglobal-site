@@ -29,6 +29,7 @@ export const NAV: { title: string; items: NavItem[] }[] = [
   ] },
   { title: "ACCOUNT", items: [
     { href: "/app/settings", label: "Business settings", icon: "store", owner: true },
+    { href: "/app/billing", label: "Plan & billing", icon: "card", owner: true },
     { href: "/app/team", label: "Team & access", icon: "shield", owner: true },
     { href: "/app/activity", label: "Activity log", icon: "list", owner: true },
     { href: "/app/help", label: "Help & support", icon: "help" },

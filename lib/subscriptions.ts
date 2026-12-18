@@ -7,7 +7,8 @@ export const cycleLabel = (c: string) => CYCLES.find(([k]) => k === c)?.[1] ?? c
 
 export const MODES = [["upi", "UPI"], ["cash", "Cash"], ["bank", "Bank transfer"], ["cheque", "Cheque"], ["other", "Other"]] as const;
 export const isMode = (m: string) => MODES.some(([k]) => k === m);
-export const modeLabel = (m: string) => MODES.find(([k]) => k === m)?.[1] ?? m;
+/** "razorpay" is only set by online payments (lib/online-pay.ts), so it is not in the team's list. */
+export const modeLabel = (m: string) => m === "razorpay" ? "Razorpay (online)" : MODES.find(([k]) => k === m)?.[1] ?? m;
 
 /** Price of a plan for one billing cycle. */
 export const planPrice = (p: Record<string, unknown> | null | undefined, cycle: string) =>
